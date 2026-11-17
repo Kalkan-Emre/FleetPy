@@ -82,40 +82,48 @@ The `outcome.type` discriminator tells the client which branch it got:
 
 ## Watching the trace
 
-Every request streams an indented step trace to the service console (stderr), nested
-`request > generate`, followed by a one-line summary footer:
+Every request streams a colorful, tidy, indented step trace to the service console (stderr),
+nested `request > generate`, framed by a `┌─ req` header and a `└─` summary footer. Steps are
+color-coded (cyan for provider I/O, green/red for validate & dry-run by result, yellow for
+needs-input, bold for outcome) each with a glyph:
 
 ```
-[req e72a9274] generate  prompt='I want to run a simulation'
-    attempt [attempt 1]  attempt 1 of 2
-    provider_request [attempt 1]  calling mock · model=mock  provider=mock endpoint=(offline)
-    llm_call [attempt 1]  0 param(s) in 0ms  candidate_keys=[]
-      user_prompt:
-        I want to run a simulation
-      raw_reply:
-        {}
-    merge [attempt 1]  0 param(s) after merge (0 constant + 0 from model)
-    validate [attempt 1]  FAIL — missing mandatory: ['demand_name', 'end_time', ...]
-    needs_input [attempt 1]  13 slot(s) to ask for: demand_name, end_time, network_name…
-    outcome [attempt 1]  NeedsInput after 1 attempt(s) — 13 slot(s) needed (ask, don't infer)
-[req e72a9274] done  outcome=NeedsInput  attempts=1  1ms  provider=mock/mock
-[req e72a9274]   need: demand_name, end_time, network_name, ...
+● copilot listening on http://127.0.0.1:8750  provider=MockProvider
+
+┌─ req 160cf078  · 'ride-pooling on example_network for 2 hours'
+  │ ● attempt           a1 attempt 1 of 2
+  │ → provider_request  a1 calling mock · model=mock
+  │ ← llm_call          a1 0 param(s) in 0ms   elapsed_ms=0
+  │   user_prompt:
+  │     ride-pooling on example_network for 2 hours
+  │   raw_reply:
+  │     {}
+  │ ⋈ merge             a1 0 param(s) after merge (0 constant + 0 from model)
+  │ ✗ validate          a1 FAIL — missing mandatory: ['demand_name', 'end_time', ...]
+  │ ? needs_input       a1 13 slot(s) to ask for: demand_name, end_time, network_name…
+  │ ■ outcome           a1 NeedsInput after 1 attempt(s) — 13 slot(s) needed (ask, don't infer)
+└─ NeedsInput  · 1 attempt(s) · 1ms · mock/mock
+     need: demand_name, end_time, network_name, ...
 ```
+
+Color is ANSI and auto-disables when the output is not a TTY (e.g. piped to a file) or when
+`NO_COLOR` / `COPILOT_NO_COLOR` is set; `COPILOT_FORCE_COLOR=1` forces it on. The JSON trace
+file is never colored.
 
 Step vocabulary (one indent level under `generate`):
 
-| step | when | shows |
-|------|------|-------|
-| `attempt` | start of each attempt | attempt N of max, whether it's a repair |
-| `provider_request` | **before** the LLM/HTTP call | provider, model, endpoint — makes the wait visible |
-| `llm_call` | after the call returns | round-trip `elapsed_ms`, full system/user prompt, raw reply |
-| `merge` | after merging constant + model output | param counts |
-| `validate` | after the 5-check validator | `OK` or `FAIL — <summary>` |
-| `repair` | present-but-invalid output | the correction sent back (then a new `attempt`) |
-| `needs_input` | missing mandatory | the slots to ask the user for |
-| `dry_run` | clean config, gate run | `OK` (FleetPy loaded it) or `FAIL — <error>` |
-| `provider_error` | the call raised (timeout/401/unreachable) | the error + `elapsed_ms`; then re-raised |
-| `outcome` | every return path | the terminal type + attempts |
+| glyph | step | when | shows |
+|-------|------|------|-------|
+| ● | `attempt` | start of each attempt | attempt N of max, whether it's a repair |
+| → | `provider_request` | **before** the LLM/HTTP call | provider, model, endpoint — makes the wait visible |
+| ← | `llm_call` | after the call returns | round-trip `elapsed_ms`, full system/user prompt, raw reply |
+| ⋈ | `merge` | after merging constant + model output | param counts |
+| ✓/✗ | `validate` | after the 5-check validator | `OK` (green) or `FAIL — <summary>` (red) |
+| ↻ | `repair` | present-but-invalid output | the correction sent back (then a new `attempt`) |
+| ? | `needs_input` | missing mandatory | the slots to ask the user for |
+| ▶/✗ | `dry_run` | clean config, gate run | `OK` (FleetPy loaded it) or `FAIL — <error>` |
+| ✗ | `provider_error` | the call raised (timeout/401/unreachable) | the error + `elapsed_ms`; then re-raised |
+| ■ | `outcome` | every return path | the terminal type (colored) + attempts |
 
 The full rendered system/user prompt and the raw model reply are shown under `llm_call` on
 every attempt. A repair shows as `validate` (FAIL) → `repair` → a second `attempt`. For a live

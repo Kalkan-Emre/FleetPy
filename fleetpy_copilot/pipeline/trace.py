@@ -146,38 +146,115 @@ class CollectingTracer(_BaseTracer):
 
 
 class ConsoleTracer(_BaseTracer):
-    """One indented human line per event (indent = span depth), written to a stream
-    (stderr by default, so stdout stays clean if piped). Full multi-line payload
-    fields (prompts, replies) are printed as indented blocks under the step line."""
+    """A colorful, tidy, one-line-per-event console renderer (indent = span depth),
+    written to a stream (stderr by default, so stdout stays clean if piped).
+
+    Layout per line:  ``<indent><guide> <glyph> STEP   message   dim key=val …``
+    Full multi-line payload fields (prompts, replies, corrections) are printed as
+    labeled, indented blocks under the step line.
+
+    Color is ANSI, auto-disabled when the stream is not a TTY or when ``NO_COLOR`` /
+    ``COPILOT_NO_COLOR`` is set, so piped output and the JSON sink stay clean."""
 
     #: payload keys rendered as full indented blocks rather than inline key=value
     _BLOCK_KEYS = ("system_prompt", "user_prompt", "raw_reply", "correction")
 
-    def __init__(self, stream: Optional[IO[str]] = None) -> None:
+    #: per-step glyph + color. ``validate``/``dry_run``/``outcome`` are colored by
+    #: their ok/type payload at render time, so only a default sits here.
+    _STEP_STYLE = {
+        "attempt": ("●", "bold"),
+        "provider_request": ("→", "cyan"),
+        "llm_call": ("←", "cyan"),
+        "merge": ("⋈", "dim"),
+        "validate": ("✓", "green"),
+        "repair": ("↻", "yellow"),
+        "needs_input": ("?", "yellow"),
+        "dry_run": ("▶", "green"),
+        "provider_error": ("✗", "red"),
+        "outcome": ("■", "bold"),
+    }
+
+    _OUTCOME_COLOR = {
+        "GeneratedConfig": "green",
+        "NeedsInput": "yellow",
+        "GenerationFailed": "red",
+        "DryRunFailed": "red",
+        "ProviderError": "red",
+    }
+
+    #: payload keys never shown inline (either rendered as blocks, used for coloring,
+    #: or already summarized in the human message — avoids a redundant second dump)
+    _SKIP_INLINE = (
+        "system_prompt", "user_prompt", "raw_reply", "correction",  # block-rendered
+        "type", "ok",                                               # drive color only
+        "unknown_params", "invalid_module_values", "missing_mandatory",
+        "type_errors", "value_errors",                              # in validate message
+        "slots", "other_errors",                                   # in needs_input message
+        "provider", "model", "endpoint",                           # in provider_request message
+        "error",                                                   # in provider_error message
+    )
+
+    def __init__(self, stream: Optional[IO[str]] = None, *, color: Optional[bool] = None) -> None:
         super().__init__()
         self._stream = stream if stream is not None else sys.stderr
+        self._color = _color_enabled(self._stream) if color is None else color
+
+    def _c(self, text: str, *styles: str) -> str:
+        return _paint(text, styles, self._color)
 
     def _handle(self, event: Event) -> None:
-        indent = "  " * len(event.span)
-        head = f"{indent}{event.step}"
+        depth = len(event.span)
+        indent = "  " * max(depth - 1, 0)
+        guide = self._c("│ ", "dim") if depth > 1 else ""
+        prefix = indent + guide
+
+        glyph, base_style = self._STEP_STYLE.get(event.step, ("·", ""))
+        style = self._resolve_style(event, base_style)
+        glyph = self._resolve_glyph(event, glyph)
+
+        glyph_s = self._c(glyph, style)
+        label = self._c(f"{event.step:<16}", style)
+        head = f"{prefix}{glyph_s} {label} "
+
         if event.attempt is not None:
-            head += f" [attempt {event.attempt}]"
+            head += self._c(f"a{event.attempt} ", "dim")
         if event.message:
-            head += f"  {event.message}"
+            head += self._c(event.message, style if event.step == "outcome" else "")
+
         inline = {
             k: v for k, v in event.payload.items()
-            if k not in self._BLOCK_KEYS and v is not None
+            if k not in self._SKIP_INLINE and v not in (None, [], {}, "")
         }
         if inline:
-            head += "  " + " ".join(f"{k}={_short(v)}" for k, v in inline.items())
+            kv = "  ".join(f"{k}={_short(v)}" for k, v in inline.items())
+            head += "   " + self._c(kv, "dim")
+
         print(head, file=self._stream)
+
+        block_indent = indent + (self._c("│ ", "dim") if depth > 1 else "  ")
         for key in self._BLOCK_KEYS:
             val = event.payload.get(key)
             if val:
-                print(f"{indent}  {key}:", file=self._stream)
+                print(block_indent + self._c(f"  {key}", "dim", "underline") + self._c(":", "dim"),
+                      file=self._stream)
                 for line in str(val).splitlines():
-                    print(f"{indent}    {line}", file=self._stream)
+                    print(block_indent + "    " + self._c(line, "dim"), file=self._stream)
         self._stream.flush()
+
+    def _resolve_style(self, event: Event, base_style: str) -> str:
+        """Color validate/dry_run/outcome by their result, not a fixed step color."""
+        p = event.payload
+        if event.step in ("validate", "dry_run"):
+            return "green" if p.get("ok") else "red"
+        if event.step == "outcome":
+            return self._OUTCOME_COLOR.get(str(p.get("type")), "bold")
+        return base_style
+
+    def _resolve_glyph(self, event: Event, glyph: str) -> str:
+        """Flip the glyph to ✗ when a result-bearing step failed."""
+        if event.step in ("validate", "dry_run") and not event.payload.get("ok"):
+            return "✗"
+        return glyph
 
 
 class JsonFileTracer(CollectingTracer):
@@ -269,3 +346,39 @@ def _short(value: object, limit: int = 80) -> str:
     if len(text) > limit:
         text = text[: limit - 1] + "…"
     return text
+
+
+# --- ANSI color (auto-disabled off-TTY / NO_COLOR) ----------------------------
+
+_ANSI = {
+    "reset": "\033[0m",
+    "bold": "\033[1m",
+    "dim": "\033[2m",
+    "underline": "\033[4m",
+    "red": "\033[31m",
+    "green": "\033[32m",
+    "yellow": "\033[33m",
+    "cyan": "\033[36m",
+}
+
+
+def _color_enabled(stream: IO[str]) -> bool:
+    """True when ANSI color should be emitted: the stream is a TTY and neither
+    ``NO_COLOR`` nor ``COPILOT_NO_COLOR`` is set. ``COPILOT_FORCE_COLOR`` overrides."""
+    if os.environ.get("COPILOT_FORCE_COLOR"):
+        return True
+    if os.environ.get("NO_COLOR") is not None or os.environ.get("COPILOT_NO_COLOR"):
+        return False
+    try:
+        return bool(stream.isatty())
+    except Exception:  # pragma: no cover - exotic streams
+        return False
+
+
+def _paint(text: str, styles, enabled: bool) -> str:
+    if not enabled or not styles:
+        return text
+    codes = "".join(_ANSI[s] for s in styles if s in _ANSI)
+    if not codes:
+        return text
+    return f"{codes}{text}{_ANSI['reset']}"

@@ -185,13 +185,36 @@ def test_outcome_event_on_every_return_path(good_config):
 
 def test_console_tracer_writes_indented(good_config):
     buf = io.StringIO()
-    t = ConsoleTracer(stream=buf)
+    t = ConsoleTracer(stream=buf)  # StringIO is not a TTY -> color auto-off
     with t.span("request"):
         with t.span("generate"):
             t.emit("validate", ok=True, message="valid")
     out = buf.getvalue()
     assert "validate" in out
-    assert out.startswith("    ")  # two spans deep -> 4-space indent
+    assert "valid" in out
+    # two spans deep -> one indent level + a tree guide, then the step glyph/label
+    assert out.startswith("  ")           # nested => indented
+    assert "│" in out                     # tree guide for depth > 1
+    # no raw ANSI escape codes when the stream is not a TTY
+    assert "\033[" not in out
+
+
+def test_console_tracer_color_when_forced(good_config):
+    buf = io.StringIO()
+    t = ConsoleTracer(stream=buf, color=True)  # force color on a non-TTY
+    with t.span("request"):
+        t.emit("outcome", type="GeneratedConfig", message="done")
+    out = buf.getvalue()
+    assert "\033[" in out                 # ANSI codes present
+    assert "\033[0m" in out               # and reset
+
+
+def test_console_tracer_no_color_by_default_offtty(good_config):
+    buf = io.StringIO()
+    t = ConsoleTracer(stream=buf)
+    with t.span("request"):
+        t.emit("validate", ok=False, message="FAIL — bad")
+    assert "\033[" not in buf.getvalue()
 
 
 def test_composite_fans_out(good_config):

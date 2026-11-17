@@ -33,10 +33,23 @@ from fleetpy_copilot.pipeline.generate import (
 )
 from fleetpy_copilot.llm.provider import Provider
 from fleetpy_copilot.llm.providers import make_provider
-from fleetpy_copilot.pipeline.trace import CollectingTracer, CompositeTracer, ConsoleTracer, JsonFileTracer
+from fleetpy_copilot.pipeline.trace import (
+    CollectingTracer,
+    CompositeTracer,
+    ConsoleTracer,
+    JsonFileTracer,
+    _color_enabled,
+    _paint,
+)
 
 DEFAULT_HOST = os.environ.get("COPILOT_HOST", "127.0.0.1")
 DEFAULT_PORT = int(os.environ.get("COPILOT_PORT", "8750"))
+
+_COLOR = _color_enabled(sys.stderr)
+
+
+def _c(text: str, *styles: str) -> str:
+    return _paint(text, styles, _COLOR)
 
 
 # The request model is defined at module level (not inside make_app) so FastAPI
@@ -107,7 +120,11 @@ def handle_generate(
         tracers.append(JsonFileTracer(trace_dir, request_id=request_id))
     tracer = CompositeTracer(tracers)
 
-    print(f"[req {request_id}] generate  prompt={prompt!r}", file=sys.stderr)
+    print("", file=sys.stderr)  # blank line separates requests
+    print(
+        _c(f"┌─ req {request_id}", "bold", "cyan") + _c(f"  · {prompt!r}", "dim"),
+        file=sys.stderr,
+    )
     started = time.monotonic()
     with tracer.span("request"):
         outcome = generate_config(
@@ -129,6 +146,15 @@ def handle_generate(
     }
 
 
+_OUTCOME_COLOR = {
+    "GeneratedConfig": "green",
+    "NeedsInput": "yellow",
+    "GenerationFailed": "red",
+    "DryRunFailed": "red",
+    "ProviderError": "red",
+}
+
+
 def _print_summary(request_id: str, outcome, provider, elapsed_ms: int) -> None:
     """One compact per-request footer to the console: outcome, attempts, latency,
     provider/model, and (for NeedsInput) the slots still needed."""
@@ -136,19 +162,24 @@ def _print_summary(request_id: str, outcome, provider, elapsed_ms: int) -> None:
     attempts = getattr(outcome, "attempts", "?")
     desc = getattr(provider, "describe", lambda: {})()
     prov = f"{desc.get('provider', type(provider).__name__)}/{desc.get('model', '?')}"
-    print(f"[req {request_id}] done  outcome={kind}  attempts={attempts}  "
-          f"{elapsed_ms}ms  provider={prov}", file=sys.stderr)
+    ocolor = _OUTCOME_COLOR.get(kind, "bold")
+    foot = (
+        _c("└─ ", "dim")
+        + _c(kind, "bold", ocolor)
+        + _c(f"  · {attempts} attempt(s) · {elapsed_ms}ms · {prov}", "dim")
+    )
+    print(foot, file=sys.stderr)
     if kind == "NeedsInput":
         names = [s.name for s in getattr(outcome, "slots", [])]
-        print(f"[req {request_id}]   need: {', '.join(names)}", file=sys.stderr)
+        print(_c("     need: ", "dim") + _c(", ".join(names), "yellow"), file=sys.stderr)
     elif kind == "GenerationFailed":
         val = getattr(outcome, "validation", None)
         if val is not None:
-            print(f"[req {request_id}]   last error: {val.summary()}", file=sys.stderr)
+            print(_c("     last error: ", "dim") + _c(val.summary(), "red"), file=sys.stderr)
     elif kind == "DryRunFailed":
         dr = getattr(outcome, "dry_run", None)
         if dr is not None:
-            print(f"[req {request_id}]   dry-run error: {dr.error}", file=sys.stderr)
+            print(_c("     dry-run error: ", "dim") + _c(dr.error, "red"), file=sys.stderr)
     sys.stderr.flush()
 
 
@@ -184,8 +215,9 @@ def main() -> None:
 
     provider = make_provider()
     print(
-        f"[copilot] listening on {DEFAULT_HOST}:{DEFAULT_PORT} "
-        f"(provider={type(provider).__name__})",
+        _c("● copilot", "bold", "green")
+        + _c(f" listening on http://{DEFAULT_HOST}:{DEFAULT_PORT}", "cyan")
+        + _c(f"  provider={type(provider).__name__}", "dim"),
         file=sys.stderr,
     )
     uvicorn.run(make_app(provider), host=DEFAULT_HOST, port=DEFAULT_PORT, log_level="warning")
