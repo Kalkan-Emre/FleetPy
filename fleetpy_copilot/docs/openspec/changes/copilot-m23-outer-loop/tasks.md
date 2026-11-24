@@ -45,16 +45,16 @@
 
 ## 7. session/changeawareness + session/gaps
 
-- [ ] 7.1 Implement `session/changeawareness.py` — pure detector over param_history: ≥2 changes, change-after-confirm, revert→sweep-candidate; reports which param + why; no side effects (ref: "Deterministic churn detection…", "Revert detection…", "Detection has no side effects on the config")
-- [ ] 7.2 Wire the controller to raise a clarifying follow-up on a flag instead of silent overwrite (depends on 5.2) (ref: "A flag drives a clarifying follow-up, never a silent choice")
-- [ ] 7.3 Implement `session/gaps.py` — surface/track/resolve LLM-flagged knowledge gaps, distinct from mandatory slots; enforce no-double-ask (ref: "Knowledge gaps are first-class…", "Knowledge gaps are distinct from schema-mandatory slots")
+- [x] 7.1 Implement `session/changeawareness.py` — pure detector over param_history: ≥2 changes, change-after-confirm, revert→sweep-candidate; reports which param + why; no side effects (ref: "Deterministic churn detection…", "Revert detection…", "Detection has no side effects on the config")
+- [x] 7.2 Wire the controller to raise a clarifying follow-up on a flag instead of silent overwrite (depends on 5.2) (ref: "A flag drives a clarifying follow-up, never a silent choice")
+- [x] 7.3 Implement `session/gaps.py` — surface/track/resolve LLM-flagged knowledge gaps, distinct from mandatory slots; enforce no-double-ask (ref: "Knowledge gaps are first-class…", "Knowledge gaps are distinct from schema-mandatory slots")
 
 ## 8. tests — change-awareness + gaps
 
-- [ ] 8.1 Unit: exact flag conditions (5,10,8→flag; single set→no flag; change-after-confirm→flag; A→B→A→revert/sweep-candidate)
-- [ ] 8.2 Unit: detector mutates nothing (confirmed/history/pipeline untouched)
-- [ ] 8.3 Unit: mandatory stays a `Slot` (blocking), advisory stays a `knowledge_gap` (non-blocking); a param never appears in both the same turn; open gap does not block `GeneratedConfig`
-- [ ] 8.4 Suite green (commit gate)
+- [x] 8.1 Unit: exact flag conditions (5,10,8→flag; single set→no flag; change-after-confirm→flag; A→B→A→revert/sweep-candidate)
+- [x] 8.2 Unit: detector mutates nothing (confirmed/history/pipeline untouched)
+- [x] 8.3 Unit: mandatory stays a `Slot` (blocking), advisory stays a `knowledge_gap` (non-blocking); a param never appears in both the same turn; open gap does not block `GeneratedConfig`
+- [x] 8.4 Suite green (commit gate)
 
 ## 9. service — /sessions* routes + SSE (additive)
 

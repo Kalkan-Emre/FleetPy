@@ -13,7 +13,7 @@ from fleetpy_copilot.llm.provider import MockProvider
 from fleetpy_copilot.core import schema
 from fleetpy_copilot.session.state import SessionState, STATUS_READY
 from fleetpy_copilot.session.controller import (
-    Controller, OUTCOME_GENERATED, OUTCOME_NEEDS_INPUT,
+    Controller, OUTCOME_GENERATED, OUTCOME_NEEDS_INPUT, OUTCOME_CLARIFY,
 )
 from fleetpy_copilot.tests import _fixtures
 
@@ -90,3 +90,23 @@ def test_agent_merge_records_history(good_config):
     some_param = next(iter(good_config))
     assert state.param_history[some_param][-1].source == "agent"
     assert set(r.mutated) <= set(state.confirmed)
+
+
+def test_churn_raises_clarification_instead_of_ready(good_config):
+    """A param changed across turns must trigger OUTCOME_CLARIFY, not a silent
+    ready — the config stays non-ready until the user resolves the churn."""
+    cfg_a = dict(good_config)
+    cfg_a["op_fleet_composition"] = {"default_vehtype": 5}
+    cfg_b = dict(good_config)
+    cfg_b["op_fleet_composition"] = {"default_vehtype": 10}
+    provider = MockProvider([cfg_a, cfg_b])
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+
+    r1 = ctrl.run_turn(state, "ir-only, 5 vehicles")
+    assert r1.outcome == OUTCOME_GENERATED  # first time, no churn yet
+
+    r2 = ctrl.run_turn(state, "actually make it 10 vehicles")
+    assert r2.outcome == OUTCOME_CLARIFY
+    assert r2.clarifications and any("op_fleet_composition" in q for q in r2.clarifications)
+    assert state.status != "ready"  # not silently finalized

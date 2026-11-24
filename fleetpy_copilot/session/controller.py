@@ -36,6 +36,8 @@ from .state import (
     SessionState, apply_mutation, mark_satisfied_requests, derive_turn_context,
     STATUS_DESIGNING, STATUS_READY,
 )
+from . import changeawareness
+from . import gaps as gaps_mod
 
 
 # Outcome kinds surfaced to the caller (service/GUI).
@@ -43,6 +45,7 @@ OUTCOME_GENERATED = "GeneratedConfig"
 OUTCOME_NEEDS_INPUT = "NeedsInput"
 OUTCOME_GENERATION_FAILED = "GenerationFailed"
 OUTCOME_DRY_RUN_FAILED = "DryRunFailed"
+OUTCOME_CLARIFY = "Clarify"  # change-awareness raised a churn clarification
 
 
 @dataclass
@@ -60,6 +63,8 @@ class TurnResult:
     other_errors: Dict[str, str] = field(default_factory=dict)
     error: str = ""
     mutated: List[str] = field(default_factory=list)
+    clarifications: List[str] = field(default_factory=list)  # change-awareness questions
+    knowledge_gaps: List[str] = field(default_factory=list)   # advisory design-choice questions
     attempts: int = 1
     status: str = STATUS_DESIGNING
 
@@ -133,6 +138,28 @@ class Controller:
     def _classify(self, state: SessionState, outcome) -> TurnResult:
         if isinstance(outcome, GeneratedConfig):
             mutated = self._merge(state, outcome.config)
+            # change-awareness: a churning param should prompt a clarification rather
+            # than silently declaring the latest value final. Detection is pure; the
+            # asking is prompting. This does NOT mutate confirmed.
+            flags = changeawareness.detect(state)
+            if flags:
+                state.status = STATUS_DESIGNING  # unresolved churn un-readies the design
+                state.summary = _summarize(state)
+                state.turn_context = derive_turn_context(state, missing_mandatory=0)
+                questions = [changeawareness.clarification_text(f) for f in flags]
+                return TurnResult(
+                    outcome=OUTCOME_CLARIFY,
+                    assistant_message=("The config is valid, but before running I want to "
+                                       "confirm a couple of choices: " + " ".join(questions)),
+                    config=dict(state.confirmed),
+                    clarifications=questions,
+                    mutated=mutated,
+                    attempts=outcome.attempts,
+                    status=state.status,  # stays designing until resolved
+                )
+            # auto-resolve any advisory gaps the config now addresses; surface the rest
+            gaps_mod.resolve_satisfied_gaps(state)
+            advisory = [g.question for g in gaps_mod.filter_gaps_against_slots(state, [])]
             state.status = STATUS_READY
             state.summary = _summarize(state)
             state.turn_context = derive_turn_context(state, missing_mandatory=0, ready=True)
@@ -140,6 +167,7 @@ class Controller:
                 outcome=OUTCOME_GENERATED,
                 assistant_message="Config is valid and passed dry-run — ready to run.",
                 config=dict(state.confirmed),
+                knowledge_gaps=advisory,  # advisory, non-blocking — still ready
                 mutated=mutated,
                 attempts=outcome.attempts,
                 status=state.status,
