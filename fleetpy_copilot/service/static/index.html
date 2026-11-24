@@ -80,6 +80,8 @@
            font: inherit; padding: 3px 6px; border-radius: 5px; }
   .param .v:focus { border-color: var(--accent); background: var(--bg); outline: none; }
   .param .lock { cursor: pointer; opacity: .4; font-size: 12px; }
+  .param .assumed { font-size: 9px; color: var(--warn); border: 1px solid var(--warn);
+           border-radius: 4px; padding: 0 4px; opacity: .85; flex: 0 0 auto; }
   .param .lock.on { opacity: 1; color: var(--accent); }
   .rules .rule { padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; font-size: 12px; }
   .rules .ok { color: var(--good); } .rules .fail { color: var(--bad); }
@@ -209,6 +211,8 @@
       <template x-for="k in sortedKeys()" :key="k">
         <div class="param">
           <span class="k" :title="label(k)+'  ('+k+')'" x-text="label(k)"></span>
+          <span class="assumed" x-show="sources[k]==='agent_default'"
+            title="assumed default — edit to override">assumed</span>
           <input class="v" :value="fmt(config[k])"
             @change="editParam(k, $event.target.value)" :disabled="status==='run'" />
           <span class="lock" :class="{on: locked.includes(k)}" @click="toggleLock(k)"
@@ -312,7 +316,7 @@ function copilot() {
   return {
     scopes: ["IR-only", "Pooling", "Blank"], scope: "IR-only",
     sessions: [], sid: null, messages: [], draft: "", thinking: false,
-    config: {}, locked: [], status: "designing", validation: {ok:false, summary:""},
+    config: {}, locked: [], sources: {}, status: "designing", validation: {ok:false, summary:""},
     tab: "config",
     catalog: [], labelMap: {}, catalogOpen: false, catalogQuery: "", catalogSetOnly: false,
     models: [], model: "", canSwitch: false,
@@ -359,7 +363,7 @@ function copilot() {
     },
 
     applyView(d) {
-      this.config = d.config||{}; this.locked = d.locked||[];
+      this.config = d.config||{}; this.locked = d.locked||[]; this.sources = d.sources||{};
       this.status = d.status||"designing"; this.validation = d.validation||{ok:false,summary:""};
     },
 
@@ -400,8 +404,17 @@ function copilot() {
       }
       if (ev==="result") {
         const d = JSON.parse(data);
-        const questions = [...(d.slots||[]).map(s=>s.name), ...(d.clarifications||[]),
-                           ...(d.knowledge_gaps||[])];
+        // humanized asks (label — doc) when present; else fall back to raw names +
+        // change-awareness clarifications + advisory knowledge gaps
+        let questions = [];
+        if (d.ask_items && d.ask_items.length) {
+          questions = d.ask_items.map(a => a.doc ? `${a.label} — ${a.doc}` : a.label);
+        } else {
+          questions = (d.slots||[]).map(s=>s.name);
+        }
+        questions = [...questions, ...(d.clarifications||[]), ...(d.knowledge_gaps||[])];
+        // an Answer turn (question / manual review) is prose only — no question chips
+        if (d.outcome === "Answer") questions = [];
         this.messages.push({role:"assistant", content:d.assistant_message, questions});
         this.config = d.config||this.config; this.status = d.status||this.status;
         this.refreshState();
@@ -422,7 +435,13 @@ function copilot() {
       else if (/^-?\d*\.\d+$/.test(raw)) val = parseFloat(raw);
       const r = await fetch("/sessions/"+this.sid+"/config", {method:"PATCH",
         headers:{"content-type":"application/json"}, body: JSON.stringify({changes:{[k]:val}})});
-      this.applyView(await r.json());
+      const d = await r.json();
+      this.applyView(d);
+      // show the copilot's reaction to the manual edit (if any) as a chat turn
+      if (d.review && d.review.assistant_message) {
+        this.messages.push({role:"assistant", content:d.review.assistant_message});
+        this.scrollDown();
+      }
     },
     async toggleLock(k) {
       const on = !this.locked.includes(k);

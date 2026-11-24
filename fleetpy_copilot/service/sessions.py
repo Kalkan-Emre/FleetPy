@@ -56,12 +56,15 @@ def state_json(state: SessionState) -> Dict[str, object]:
     """The full session view for the GUI (config panel + lists), with a live
     validation summary (derived, not stored)."""
     v = validate(dict(state.confirmed))
+    sources = {p: (events[-1].source if events else "")
+               for p, events in state.param_history.items()}
     return {
         "session_id": state.session_id,
         "status": state.status,
         "summary": state.summary,
         "turn": state.turn,
         "config": dict(state.confirmed),
+        "sources": sources,          # per-param last provenance (agent/user/agent_default)
         "locked": list(state.locked),
         "change_requests": [c.to_json() for c in state.change_requests],
         "knowledge_gaps": [g.to_json() for g in state.knowledge_gaps],
