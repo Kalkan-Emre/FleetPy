@@ -208,6 +208,15 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     def health() -> Dict[str, object]:
         return {"ok": True, "provider": type(prov).__name__}
 
+    @app.get("/schema/params")
+    def schema_params() -> Dict[str, object]:
+        """The full browsable catalog of all known FleetPy parameters (clean
+        labels + explanations + defaults + valid values), for the GUI's
+        'See configs' panel. Static and provider-independent."""
+        from fleetpy_copilot.core import schema as _schema
+        cat = _schema.param_catalog()
+        return {"params": json.loads(json.dumps(cat, default=str)), "count": len(cat)}
+
     @app.post("/generate")
     def generate(req: GenerateRequest = Body(...)) -> Dict[str, object]:
         try:

@@ -82,6 +82,52 @@
   .badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; }
   .badge.ok { background: rgba(53,192,138,.18); color: var(--good); }
   .badge.fail { background: rgba(239,107,107,.18); color: var(--bad); }
+
+  /* --- See-configs button + modal --- */
+  .artifact-actions { margin-bottom: 10px; }
+  .seecfg { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 8px;
+            background: var(--panel2); color: var(--text); font-weight: 600; cursor: pointer; }
+  .seecfg:hover { border-color: var(--accent); color: var(--accent); }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(5,8,14,.66); z-index: 50;
+            display: flex; align-items: center; justify-content: center; backdrop-filter: blur(2px); }
+  .modal { width: min(820px, 94vw); height: min(82vh, 760px); background: var(--panel);
+            border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column;
+            box-shadow: 0 24px 70px rgba(0,0,0,.5); overflow: hidden; }
+  .modal-head { display: flex; justify-content: space-between; align-items: flex-start;
+            padding: 18px 20px 12px; border-bottom: 1px solid var(--line); }
+  .modal-head h2 { margin: 0; font-size: 18px; }
+  .modal-head .sub { margin: 3px 0 0; color: var(--dim); font-size: 12px; }
+  .modal-head .x { background: none; border: none; color: var(--dim); font-size: 18px; cursor: pointer; }
+  .modal-head .x:hover { color: var(--text); }
+  .modal-tools { display: flex; gap: 12px; align-items: center; padding: 12px 20px;
+            border-bottom: 1px solid var(--line); }
+  .modal-tools .search { flex: 1; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+            background: var(--panel2); color: var(--text); font: inherit; }
+  .modal-tools .search:focus { border-color: var(--accent); outline: none; }
+  .modal-tools .chk { color: var(--dim); font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .modal-body { flex: 1; overflow-y: auto; padding: 8px 20px 20px; }
+  .cgroup { margin-top: 16px; }
+  .cgroup-h { position: sticky; top: 0; background: var(--panel); margin: 0 0 6px; padding: 8px 0 6px;
+            color: var(--accent); font-size: 12px; text-transform: uppercase; letter-spacing: .6px;
+            border-bottom: 1px solid var(--line); }
+  .crow { display: flex; gap: 12px; padding: 11px 10px; border-radius: 9px; align-items: flex-start; }
+  .crow:hover { background: var(--panel2); }
+  .crow.set { background: rgba(77,163,255,.07); }
+  .cmain { flex: 1; min-width: 0; }
+  .clabel { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .craw { color: var(--dim); font-size: 11px; font-weight: 400; font-family: ui-monospace, monospace; }
+  .cbadge { font-size: 10px; padding: 1px 6px; border-radius: 8px; background: var(--chip);
+            color: var(--dim); font-weight: 600; }
+  .cbadge.set { background: rgba(77,163,255,.2); color: var(--accent); }
+  .cdoc { color: var(--text); font-size: 12.5px; margin: 3px 0; opacity: .9; }
+  .cdoc.none { color: var(--dim); font-style: italic; opacity: .6; }
+  .cmeta { color: var(--dim); font-size: 11px; display: flex; gap: 14px; flex-wrap: wrap; margin-top: 3px; }
+  .cmeta b { color: var(--text); font-weight: 600; }
+  .cset { flex: 0 0 140px; }
+  .cset select, .cset .cinput { width: 100%; padding: 7px 8px; border-radius: 7px;
+            border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
+  .cset select:focus, .cset .cinput:focus { border-color: var(--accent); outline: none; }
+  .cset select:disabled, .cset .cinput:disabled { opacity: .4; }
 </style>
 </head>
 <body>
@@ -136,16 +182,20 @@
     </div>
 
     <div class="status" :class="status" x-text="statusLabel()"></div>
+    <div class="artifact-actions">
+      <button class="seecfg" @click="openCatalog()">⚙ See all configs</button>
+    </div>
     <button class="runbtn" :disabled="status!=='ready'" @click="runExperiment()"
       x-text="status==='run' ? 'Experiment saved ✓' : 'Run experiment'"></button>
 
     <!-- config tab -->
     <div x-show="tab==='config'">
       <div class="empty" x-show="Object.keys(config).length===0" style="margin-top:10px">
-        No parameters yet.</div>
+        No parameters yet. Describe your scenario in the chat, or
+        <a href="#" @click.prevent="openCatalog()">browse all configurations</a>.</div>
       <template x-for="k in sortedKeys()" :key="k">
         <div class="param">
-          <span class="k" :title="k" x-text="k"></span>
+          <span class="k" :title="label(k)+'  ('+k+')'" x-text="label(k)"></span>
           <input class="v" :value="fmt(config[k])"
             @change="editParam(k, $event.target.value)" :disabled="status==='run'" />
           <span class="lock" :class="{on: locked.includes(k)}" @click="toggleLock(k)"
@@ -173,6 +223,75 @@
       </div>
     </div>
   </aside>
+
+  <!-- MODAL: full parameter catalog ("See all configs") -->
+  <div class="modal-backdrop" x-show="catalogOpen" x-transition.opacity
+       @click.self="catalogOpen=false" @keydown.escape.window="catalogOpen=false" style="display:none">
+    <div class="modal" role="dialog" aria-label="All configurations">
+      <header class="modal-head">
+        <div>
+          <h2>All configurations</h2>
+          <p class="sub"><span x-text="catalog.length"></span> parameters ·
+            <span x-text="catalogShown()"></span> shown ·
+            click a value to set it for this study</p>
+        </div>
+        <button class="x" @click="catalogOpen=false" aria-label="Close">✕</button>
+      </header>
+      <div class="modal-tools">
+        <input class="search" type="search" x-model="catalogQuery"
+               placeholder="Search parameters (e.g. wait time, fleet, network)…" />
+        <label class="chk"><input type="checkbox" x-model="catalogSetOnly" /> only set in this study</label>
+      </div>
+      <div class="modal-body">
+        <div class="empty" x-show="!sid" style="margin-top:20px">
+          Open or create a study to set parameters from here.</div>
+        <template x-for="g in catalogGroups()" :key="g.group">
+          <section class="cgroup">
+            <h3 class="cgroup-h" x-text="g.group + ' · ' + g.items.length"></h3>
+            <template x-for="p in g.items" :key="p.name">
+              <div class="crow" :class="{set: p.name in config}">
+                <div class="cmain">
+                  <div class="clabel">
+                    <span x-text="p.label"></span>
+                    <span class="craw" x-text="p.name"></span>
+                    <span class="cbadge" x-show="p.is_module">choice</span>
+                    <span class="cbadge set" x-show="p.name in config">set</span>
+                  </div>
+                  <div class="cdoc" x-show="p.doc" x-text="p.doc"></div>
+                  <div class="cdoc none" x-show="!p.doc">No description available in FleetPy's schema.</div>
+                  <div class="cmeta">
+                    <span x-show="p.type">type: <b x-text="p.type"></b></span>
+                    <span x-show="p.default!==null && p.default!==undefined">default: <b x-text="fmt(p.default)"></b></span>
+                    <span x-show="p.valid_values && p.valid_values.length"
+                      >options: <b x-text="p.valid_values.length"></b></span>
+                  </div>
+                </div>
+                <div class="cset">
+                  <template x-if="p.valid_values && p.valid_values.length">
+                    <select :disabled="!sid||status==='run'"
+                      @change="setFromCatalog(p.name, $event.target.value); $event.target.value=''">
+                      <option value="">set…</option>
+                      <template x-for="v in p.valid_values" :key="v">
+                        <option :value="v" x-text="v"></option>
+                      </template>
+                    </select>
+                  </template>
+                  <template x-if="!(p.valid_values && p.valid_values.length)">
+                    <input class="cinput" :disabled="!sid||status==='run'"
+                      :placeholder="(config[p.name]!==undefined? fmt(config[p.name]) : (p.default!==null? fmt(p.default):'value'))"
+                      @keydown.enter="setFromCatalog(p.name, $event.target.value); $event.target.value=''"
+                      @blur="if($event.target.value){setFromCatalog(p.name,$event.target.value);$event.target.value=''}" />
+                  </template>
+                </div>
+              </div>
+            </template>
+          </section>
+        </template>
+        <div class="empty" x-show="catalogShown()===0" style="margin-top:20px">
+          No parameters match “<span x-text="catalogQuery"></span>”.</div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -182,8 +301,17 @@ function copilot() {
     sessions: [], sid: null, messages: [], draft: "", thinking: false,
     config: {}, locked: [], status: "designing", validation: {ok:false, summary:""},
     tab: "config",
+    catalog: [], labelMap: {}, catalogOpen: false, catalogQuery: "", catalogSetOnly: false,
 
-    async init() { await this.refreshSessions(); },
+    async init() { await this.refreshSessions(); await this.loadCatalog(); },
+
+    async loadCatalog() {
+      try {
+        const r = await fetch("/schema/params"); const d = await r.json();
+        this.catalog = d.params || [];
+        this.labelMap = {}; for (const p of this.catalog) this.labelMap[p.name] = p.label;
+      } catch(e) { /* catalog is best-effort; panel still works without it */ }
+    },
 
     async refreshSessions() {
       const r = await fetch("/sessions"); this.sessions = (await r.json()).sessions;
@@ -286,11 +414,38 @@ function copilot() {
       await this.refreshSessions();
     },
 
-    sortedKeys() { return Object.keys(this.config).sort(); },
+    sortedKeys() { return Object.keys(this.config).sort((a,b)=>this.label(a).localeCompare(this.label(b))); },
+    label(k) { return this.labelMap[k] || this.humanizeFallback(k); },
+    humanizeFallback(k) {  // used only if the catalog hasn't loaded yet
+      const s = String(k).replace(/_/g," "); return s.charAt(0).toUpperCase()+s.slice(1);
+    },
     fmt(v) { return (typeof v === "object") ? JSON.stringify(v) : String(v); },
     statusLabel() { return {designing:"Designing — refine then run",
       ready:"Ready — dry-run passed", run:"Saved / run"}[this.status] || this.status; },
     scrollDown() { this.$nextTick(()=>{ const t=this.$refs.thread; if(t) t.scrollTop=t.scrollHeight; }); },
+
+    // --- "See all configs" catalog modal ---
+    openCatalog() { this.catalogOpen = true; this.catalogQuery = ""; if(!this.catalog.length) this.loadCatalog(); },
+    catalogFiltered() {
+      const q = this.catalogQuery.trim().toLowerCase();
+      return this.catalog.filter(p => {
+        if (this.catalogSetOnly && !(p.name in this.config)) return false;
+        if (!q) return true;
+        return (p.label.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)
+          || (p.doc||"").toLowerCase().includes(q) || (p.group||"").toLowerCase().includes(q));
+      });
+    },
+    catalogShown() { return this.catalogFiltered().length; },
+    catalogGroups() {
+      const by = {};
+      for (const p of this.catalogFiltered()) (by[p.group] = by[p.group] || []).push(p);
+      return Object.keys(by).sort().map(g => ({group:g, items:by[g]}));
+    },
+    async setFromCatalog(name, raw) {
+      if (raw === "" || raw == null || !this.sid) return;
+      await this.editParam(name, raw);  // same user-mutation path as inline edits
+      this.tab = "config";
+    },
   };
 }
 </script>

@@ -165,3 +165,16 @@ def test_route_turn_streams_sse(tmp_path, good_config, monkeypatch):
 def test_route_unknown_session_404(tmp_path, good_config, monkeypatch):
     client = _client(tmp_path, [good_config], monkeypatch)
     assert client.get("/sessions/nope").status_code == 404
+
+
+def test_route_schema_params_catalog(tmp_path, good_config, monkeypatch):
+    client = _client(tmp_path, [good_config], monkeypatch)
+    r = client.get("/schema/params")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["count"] == len(body["params"]) > 100  # all 201 params
+    demand = next(p for p in body["params"] if p["name"] == "demand_name")
+    assert demand["label"] == "Demand name"  # clean label, never raw name
+    # module params carry their enum for the dropdown
+    opm = next(p for p in body["params"] if p["name"] == "op_module")
+    assert opm["is_module"] and opm["valid_values"]
