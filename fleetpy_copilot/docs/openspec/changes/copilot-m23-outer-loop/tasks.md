@@ -32,16 +32,16 @@
 
 ## 5. session/controller — the outer loop
 
-- [ ] 5.1 Implement `session/controller.py::run_turn(...)` wrapping unchanged `generate_config(prompt, provider, constant=confirmed, tracer=span("turn"))`; merge candidate via `apply_mutation(..., source="agent")` (depends on 1.3) (ref: "The controller drives the outer loop over the unchanged inner engine")
-- [ ] 5.2 Classify outcomes: `GeneratedConfig`→status ready; `NeedsInput`→surface slots; failures surfaced truthfully (ref: same)
-- [ ] 5.3 Option A: append follow-up free text to prior intent; re-inject continuity as `constant` + one-line summary; assert no transcript sent to provider (ref: "Option A free-text follow-ups", "The controller re-injects continuity without a transcript")
+- [x] 5.1 Implement `session/controller.py::run_turn(...)` wrapping unchanged `generate_config(prompt, provider, constant=confirmed, tracer=span("turn"))`; merge candidate via `apply_mutation(..., source="agent")` (depends on 1.3) (ref: "The controller drives the outer loop over the unchanged inner engine")
+- [x] 5.2 Classify outcomes: `GeneratedConfig`→status ready; `NeedsInput`→surface slots; failures surfaced truthfully (ref: same)
+- [x] 5.3 Option A: append follow-up free text to prior intent; re-inject continuity as `constant` + one-line summary; assert no transcript sent to provider (ref: "Option A free-text follow-ups", "The controller re-injects continuity without a transcript")
 
 ## 6. tests — controller
 
-- [ ] 6.1 Integration (MockProvider): scripted multi-turn conversation under-specified→`NeedsInput`→answer→`GeneratedConfig`, with carried confirmed containing both turns' values (ref: "A multi-turn conversation reaches a config")
-- [ ] 6.2 Unit: a bad re-parse becomes correction/`NeedsInput`, never a `GeneratedConfig` with a bad value (ref: "A bad parse cannot become a bad config")
-- [ ] 6.3 Regression: provider prompt payload carries no prior-turn transcript (stateless-provider guarantee)
-- [ ] 6.4 Suite green (commit gate)
+- [x] 6.1 Integration (MockProvider): scripted multi-turn conversation under-specified→`NeedsInput`→answer→`GeneratedConfig`, with carried confirmed containing both turns' values (ref: "A multi-turn conversation reaches a config")
+- [x] 6.2 Unit: a bad re-parse becomes correction/`NeedsInput`, never a `GeneratedConfig` with a bad value (ref: "A bad parse cannot become a bad config")
+- [x] 6.3 Regression: provider prompt payload carries no prior-turn transcript (stateless-provider guarantee)
+- [x] 6.4 Suite green (commit gate)
 
 ## 7. session/changeawareness + session/gaps
 
