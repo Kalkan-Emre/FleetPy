@@ -1,0 +1,160 @@
+"""reasoner.py — Agent 1: the session reasoner / orchestrator.
+
+The reasoner is the part of the copilot that *thinks about the conversation* before
+the extractor touches config. Each turn it reads the whole picture — recent
+messages, the current config, per-param history (manual vs agent), change requests,
+knowledge gaps, the still-missing mandatory slots, and a slice of the schema
+catalog — and emits a small JSON **plan**:
+
+    {
+      "intent":        "build" | "question" | "manual_review" | "smalltalk",
+      "answer":        "<prose, when the user asked something or after a manual edit>",
+      "ask":           ["param", …],      # missing params worth asking the user
+      "defaults":      ["param", …],      # low-stakes params to auto-fill (names only)
+      "run_extractor": true | false,      # (re)build config from the request this turn?
+      "notes":         "<one-line rationale>"
+    }
+
+The reasoner **plans; it never writes config**. It names params to default/ask; the
+controller applies defaults via the single ``apply_mutation`` path and calls the
+extractor when asked. A malformed or missing plan degrades safely to a plain
+``build`` turn, so the model can never wedge the loop.
+
+Stateless-provider invariant holds: the context is a *curated state summary*, not a
+replayed chat transcript.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional
+
+from fleetpy_copilot.core import schema
+from .state import SessionState
+
+# valid intents; anything else is coerced to "build"
+INTENT_BUILD = "build"
+INTENT_QUESTION = "question"
+INTENT_MANUAL_REVIEW = "manual_review"
+INTENT_SMALLTALK = "smalltalk"
+_VALID_INTENTS = {INTENT_BUILD, INTENT_QUESTION, INTENT_MANUAL_REVIEW, INTENT_SMALLTALK}
+
+
+@dataclass
+class TurnPlan:
+    """The reasoner's plan for one turn (parsed + validated from its JSON reply)."""
+    intent: str = INTENT_BUILD
+    answer: str = ""
+    ask: List[str] = field(default_factory=list)
+    defaults: List[str] = field(default_factory=list)
+    run_extractor: bool = True
+    notes: str = ""
+
+    @classmethod
+    def safe_build(cls, notes: str = "fallback: treated as a build request") -> "TurnPlan":
+        """The safe default when there is no usable plan — behave like today's
+        extractor-only turn so a bad reasoner reply never wedges the loop."""
+        return cls(intent=INTENT_BUILD, run_extractor=True, notes=notes)
+
+
+def parse_plan(raw: Mapping[str, object]) -> TurnPlan:
+    """Validate a reasoner reply dict into a :class:`TurnPlan`.
+
+    Tolerant by design: unknown intent -> ``build``; missing keys -> safe defaults;
+    non-list ask/defaults -> ``[]``; param names filtered to real ones. Never raises
+    — a garbage plan becomes a ``build`` plan.
+    """
+    if not isinstance(raw, Mapping):
+        return TurnPlan.safe_build("fallback: reasoner reply was not an object")
+
+    intent = str(raw.get("intent", INTENT_BUILD)).strip().lower()
+    if intent not in _VALID_INTENTS:
+        intent = INTENT_BUILD
+
+    def _name_list(key: str) -> List[str]:
+        v = raw.get(key)
+        if not isinstance(v, list):
+            return []
+        out, seen = [], set()
+        for x in v:
+            if isinstance(x, str) and schema.is_known_param(x) and x not in seen:
+                seen.add(x)
+                out.append(x)
+        return out
+
+    answer = str(raw.get("answer", "") or "")
+    ask = _name_list("ask")
+    defaults = _name_list("defaults")
+    run_extractor = raw.get("run_extractor")
+    # default: build/manual turns run the extractor unless told not to; a pure
+    # question/smalltalk defaults to NOT running it.
+    if not isinstance(run_extractor, bool):
+        run_extractor = intent in (INTENT_BUILD, INTENT_MANUAL_REVIEW)
+    notes = str(raw.get("notes", "") or "")
+
+    return TurnPlan(intent=intent, answer=answer, ask=ask, defaults=defaults,
+                    run_extractor=run_extractor, notes=notes)
+
+
+def build_context(
+    state: SessionState,
+    user_text: str,
+    *,
+    recent_messages: Optional[List[Mapping[str, str]]] = None,
+    open_slots: Optional[List[str]] = None,
+    manual_review: bool = False,
+    catalog_limit: int = 40,
+) -> Dict[str, object]:
+    """Assemble the curated reasoner context from session state + the schema catalog.
+
+    This is a *summary*, not a transcript: the current config, a compact per-param
+    history (name -> [values] with source), open change requests + knowledge gaps,
+    the still-missing mandatory slots, the latest user message, and a trimmed
+    catalog slice (relevant/undecided params) so the reasoner can explain or ask
+    without the full ~200-param dump.
+    """
+    history_summary = {
+        p: [{"value": e.value, "source": e.source} for e in events]
+        for p, events in state.param_history.items()
+    }
+    manual_edits = [
+        p for p, events in state.param_history.items()
+        if events and events[-1].source == "user"
+    ]
+    # catalog slice: the open slots + any param already touched, with docs
+    relevant = set(open_slots or []) | set(state.confirmed.keys())
+    catalog = [
+        {"name": e["name"], "label": e["label"], "doc": e["doc"],
+         "valid_values": e["valid_values"]}
+        for e in schema.param_catalog() if e["name"] in relevant
+    ][:catalog_limit]
+
+    return {
+        "user_message": user_text,
+        "recent_messages": recent_messages or [],
+        "current_config": dict(state.confirmed),
+        "param_history": history_summary,
+        "manual_edits": manual_edits,
+        "change_requests": [c.to_json() for c in state.change_requests],
+        "knowledge_gaps": [g.to_json() for g in state.knowledge_gaps],
+        "open_slots": list(open_slots or []),
+        "manual_review": manual_review,
+        "catalog": catalog,
+    }
+
+
+def run_reasoner(provider, context: Mapping[str, object]) -> TurnPlan:
+    """Call the provider's reasoner role and return a validated :class:`TurnPlan`.
+
+    If the provider has no ``reason`` method (e.g. a bare mock), or the call fails
+    to parse, degrade to a safe ``build`` plan — the extractor-only behavior, so the
+    copilot still works without a reasoner.
+    """
+    reason = getattr(provider, "reason", None)
+    if not callable(reason):
+        return TurnPlan.safe_build("no reasoner role on provider")
+    try:
+        raw = reason(context)
+    except Exception:
+        # a reasoner transport/parse failure must not break the turn — fall back
+        return TurnPlan.safe_build("reasoner call failed; proceeding as build")
+    return parse_plan(raw)

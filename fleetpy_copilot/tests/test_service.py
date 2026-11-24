@@ -35,7 +35,8 @@ def test_handle_generate_success(good_config):
     assert resp["outcome"]["type"] == "GeneratedConfig"
     assert resp["outcome"]["attempts"] == 1
     assert resp["trace"] and resp["trace"][-1]["step"] == "outcome"
-    assert resp["prompt_version"] == "v2"
+    from fleetpy_copilot.llm import _prompting
+    assert resp["prompt_version"] == _prompting.PROMPT_VERSION
     assert "request_id" in resp
 
 

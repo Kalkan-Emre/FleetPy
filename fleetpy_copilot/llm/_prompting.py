@@ -32,7 +32,7 @@ class ReplyParseError(ValueError):
 #: Version of the prompt surface (system + user builders below). Bump whenever the
 #: wording or grounding changes, and add a PROMPT_CHANGELOG.md entry, so a scoreboard
 #: can be attributed to the exact prompt that produced it (M2.5).
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
 _SYSTEM = (
     "You translate a natural-language Mobility-on-Demand simulation request into a "
@@ -82,6 +82,47 @@ def build_user_prompt(prompt: str, correction: Optional[str] = None) -> str:
             f"return corrected JSON:\n{correction}"
         )
     return prompt
+
+
+# --- reasoner role (Agent 1) ---------------------------------------------------
+
+_REASONER_SYSTEM = (
+    "You are the orchestrator of a FleetPy configuration copilot. You do NOT write "
+    "config values. You read the conversation and the current session state and "
+    "decide what to do this turn. Reply with ONLY a single JSON object (no prose, no "
+    "fences) with these keys:\n"
+    '  "intent": one of "build" | "question" | "manual_review" | "smalltalk"\n'
+    '  "answer": a short, friendly prose answer when the user asked a question or '
+    "after a manual config edit (explain parameters grounded in the provided catalog "
+    "docs); otherwise an empty string\n"
+    '  "ask": list of parameter names (from the catalog) still worth asking the user '
+    "about — the ones that genuinely shape the study; omit low-stakes ones you put in "
+    '"defaults"\n'
+    '  "defaults": list of low-stakes parameter names that can be safely auto-filled '
+    "with sensible values so the user is not bothered (e.g. random_seed)\n"
+    '  "run_extractor": true if this turn should (re)build the config from the user\'s '
+    "request, false for a pure question/smalltalk/manual-review with nothing new to "
+    "parse\n"
+    '  "notes": one short line of rationale\n'
+    "Rules: use ONLY parameter names present in the provided catalog; never invent "
+    "names. For a question like 'explain these parameters', set intent=question, "
+    "run_extractor=false, and put the explanation in answer. Keep answer concise."
+)
+
+
+def build_reasoner_prompt(context: Mapping[str, object]) -> str:
+    """The reasoner's user turn: a compact JSON-ish dump of the curated context
+    (current config, history, open slots, catalog slice, the user's message).
+    The system prompt tells it to reply with the plan JSON."""
+    return (
+        "Here is the current session context. Decide the plan for this turn.\n\n"
+        + json.dumps(context, default=str, indent=2)
+    )
+
+
+def build_reasoner_system() -> str:
+    """The reasoner role's system prompt (Agent 1)."""
+    return _REASONER_SYSTEM
 
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
