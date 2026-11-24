@@ -159,6 +159,18 @@ class Controller:
             plan = reasoner_mod.run_reasoner(self.provider, context)
         tracer.emit("reason", message=f"intent={plan.intent} run_extractor={plan.run_extractor}",
                     intent=plan.intent, notes=plan.notes)
+        # hidden dev trail: record the reasoner's plan for this turn (Dev panel only)
+        state.reason_log.append({
+            "turn": state.turn,
+            "user_message": user_text,
+            "intent": plan.intent,
+            "run_extractor": plan.run_extractor,
+            "ask": list(plan.ask),
+            "defaults": list(plan.defaults),
+            "notes": plan.notes,
+            "message": plan.message,
+            "manual_review": manual_review,
+        })
 
         # --- apply reasoner-proposed smart defaults (single write path) ------
         defaults_applied: List[str] = []

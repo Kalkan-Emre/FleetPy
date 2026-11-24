@@ -121,6 +121,35 @@ class SessionService:
         ]
         return view
 
+    def dev(self, session_id: str) -> Optional[Dict[str, object]]:
+        """The internal agent state for the Dev panel: the reasoner trail (intent/
+        notes/plan per turn), the full per-param provenance history, the mutation
+        ledger, change requests + knowledge gaps with status, and derived
+        turn-context/summary. Everything the two agents 'think', not just the config.
+        """
+        state = self.store.load_state(session_id)
+        if state is None:
+            return None
+        history = {
+            p: [{"value": e.value, "turn": e.turn, "source": e.source,
+                 "confirmed": e.confirmed} for e in events]
+            for p, events in state.param_history.items()
+        }
+        return {
+            "session_id": state.session_id,
+            "status": state.status,
+            "turn": state.turn,
+            "turn_context": state.turn_context,
+            "summary": state.summary,
+            "reason_log": list(state.reason_log),          # reasoner plan per turn
+            "param_history": history,                       # full provenance trail
+            "mutations": self.store.load_mutations(session_id),  # the ledger
+            "change_requests": [c.to_json() for c in state.change_requests],
+            "knowledge_gaps": [g.to_json() for g in state.knowledge_gaps],
+            "locked": list(state.locked),
+            "confirmed": dict(state.confirmed),
+        }
+
     # ---- a conversational turn -------------------------------------------------
 
     def _recent_messages(self, session_id: str, limit: int = 8) -> List[Dict[str, str]]:

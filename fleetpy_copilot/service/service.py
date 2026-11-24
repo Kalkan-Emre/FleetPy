@@ -205,9 +205,17 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
 
     app = FastAPI(title="FleetPy Config Copilot", version="0.1.0")
 
+    # Dev mode: COPILOT_DEV=1 exposes the Dev panel (internal agent state). Off by
+    # default so a normal deployment never shows reasoner internals to end users.
+    dev_enabled = os.environ.get("COPILOT_DEV", "0") not in ("", "0", "false", "False")
+
     @app.get("/health")
     def health() -> Dict[str, object]:
-        return {"ok": True, "provider": type(prov).__name__}
+        return {"ok": True, "provider": type(prov).__name__, "dev": dev_enabled}
+
+    @app.get("/dev/enabled")
+    def dev_enabled_route() -> Dict[str, object]:
+        return {"dev": dev_enabled}
 
     @app.get("/models")
     def models() -> Dict[str, object]:
@@ -275,6 +283,15 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     @app.get("/sessions/{session_id}")
     def get_session(session_id: str) -> Dict[str, object]:
         view = svc.get(session_id)
+        if view is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return view
+
+    @app.get("/sessions/{session_id}/dev")
+    def session_dev(session_id: str) -> Dict[str, object]:
+        if not dev_enabled:
+            raise HTTPException(status_code=404, detail="dev mode is off (set COPILOT_DEV=1)")
+        view = svc.dev(session_id)
         if view is None:
             raise HTTPException(status_code=404, detail="session not found")
         return view

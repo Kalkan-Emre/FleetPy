@@ -137,6 +137,10 @@ class SessionState:
     locked: List[str] = field(default_factory=list)                       # UI pin/lock
     turn: int = 0                                                          # turns taken
     status: str = STATUS_DESIGNING
+    #: hidden dev trail — one entry per turn with the reasoner's plan (intent, notes,
+    #: message, ask/defaults, run_extractor). For the Dev panel only; never shown to
+    #: the end user. Append-only.
+    reason_log: List[Dict[str, object]] = field(default_factory=list)
 
     # ---- derived helpers (never stored as truth) -------------------------------
 
@@ -163,6 +167,7 @@ class SessionState:
             "locked": list(self.locked),
             "turn": self.turn,
             "status": self.status,
+            "reason_log": list(self.reason_log),
         }
 
     @classmethod
@@ -181,6 +186,7 @@ class SessionState:
             locked=list(d.get("locked", [])),
             turn=int(d.get("turn", 0)),
             status=str(d.get("status", STATUS_DESIGNING)),
+            reason_log=list(d.get("reason_log", [])),
         )
 
 

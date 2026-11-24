@@ -259,3 +259,24 @@ def test_edit_config_triggers_manual_review_reaction(tmp_path, good_config, monk
     assert body["config"]["end_time"] == 3600
     assert "review" in body
     assert body["review"]["outcome"] == "Answer"  # reacted, not a slot dump
+
+
+def test_dev_route_off_by_default(tmp_path, good_config, monkeypatch):
+    monkeypatch.delenv("COPILOT_DEV", raising=False)
+    client = _client(tmp_path, [good_config], monkeypatch)
+    assert (client.get("/dev/enabled").json())["dev"] is False
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    assert client.get(f"/sessions/{sid}/dev").status_code == 404  # gated off
+
+
+def test_dev_route_on_exposes_internal_state(tmp_path, good_config, monkeypatch):
+    monkeypatch.setenv("COPILOT_DEV", "1")
+    client = _client(tmp_path, [good_config], monkeypatch)
+    assert (client.get("/dev/enabled").json())["dev"] is True
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    client.post(f"/sessions/{sid}/turn", json={"message": "ir-only on example network", "stream": False})
+    dev = client.get(f"/sessions/{sid}/dev").json()
+    # the reasoner trail, ledger, and provenance are all present
+    assert dev["reason_log"] and "intent" in dev["reason_log"][0]
+    assert "param_history" in dev and "mutations" in dev
+    assert "knowledge_gaps" in dev and "change_requests" in dev
