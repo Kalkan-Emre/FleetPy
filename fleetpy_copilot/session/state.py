@@ -230,7 +230,7 @@ def apply_mutation(
     """
     records: List[MutationRecord] = []
     for param, new_value in changes.items():
-        if respect_locks and state.is_locked(param) and source == "agent":
+        if respect_locks and state.is_locked(param) and source in ("agent", "agent_default"):
             # a pinned param is immune to agent overwrites; a user edit can still change it
             continue
         old_value = state.confirmed.get(param, _UNSET)

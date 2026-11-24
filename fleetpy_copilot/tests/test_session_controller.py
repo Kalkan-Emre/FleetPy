@@ -110,3 +110,76 @@ def test_churn_raises_clarification_instead_of_ready(good_config):
     assert r2.outcome == OUTCOME_CLARIFY
     assert r2.clarifications and any("op_fleet_composition" in q for q in r2.clarifications)
     assert state.status != "ready"  # not silently finalized
+
+
+# --- M2.4 two-agent loop -------------------------------------------------------
+
+from fleetpy_copilot.session.controller import OUTCOME_ANSWER
+
+
+def test_question_is_answered_not_slot_dumped(good_config):
+    """The screenshot regression: 'explain these parameters' must be ANSWERED by the
+    reasoner, not funneled into extraction and re-dumped as slots."""
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    provider = MockProvider(
+        responses=[partial],
+        plans=[
+            {"intent": "build", "run_extractor": True},               # turn 1: build
+            {"intent": "question", "run_extractor": False,            # turn 2: explain
+             "answer": "sim_env selects the simulation loop; rq_file is the demand file."},
+        ],
+    )
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+
+    r1 = ctrl.run_turn(state, "5 vehicles, immediate-response, 2h on the example network")
+    assert r1.outcome == OUTCOME_NEEDS_INPUT
+    assert r1.ask_items and "To make this runnable" in r1.assistant_message  # humanized
+
+    r2 = ctrl.run_turn(state, "explain these parameters")
+    assert r2.outcome == OUTCOME_ANSWER
+    assert "simulation loop" in r2.assistant_message
+    assert r2.slots == []  # NOT a slot dump
+    # the extractor was NOT called a second time for the question turn
+    assert len(provider.calls) == 1
+
+
+def test_reasoner_defaults_are_applied_via_mutation(good_config):
+    partial = {k: v for k, v in good_config.items() if k not in ("sim_env", "random_seed")}
+    provider = MockProvider(
+        responses=[partial],
+        plans=[{"intent": "build", "run_extractor": True,
+                "defaults": ["random_seed"], "ask": ["sim_env"]}],
+    )
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+    r = ctrl.run_turn(state, "a small IR study")
+    assert "random_seed" in r.defaults_applied
+    assert state.confirmed["random_seed"] == 0
+    # the default was written with agent_default provenance
+    assert state.param_history["random_seed"][-1].source == "agent_default"
+
+
+def test_manual_review_reacts_without_extractor(good_config):
+    provider = MockProvider(
+        responses=[good_config],
+        plans=[{"intent": "manual_review", "run_extractor": False,
+                "answer": "You set end_time=3600; everything else still looks consistent."}],
+    )
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+    r = ctrl.run_turn(state, "(manual edit: end_time=3600)", manual_review=True)
+    assert r.outcome == OUTCOME_ANSWER and "end_time=3600" in r.assistant_message
+    assert len(provider.calls) == 0  # extractor never called
+
+
+def test_humanized_ask_does_not_repeat_confirmed(good_config):
+    # turn 1 settles everything except sim_env; the ask must not include settled params
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    provider = MockProvider(responses=[partial], plans=[{"intent": "build", "run_extractor": True}])
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+    r = ctrl.run_turn(state, "ir-only on example network")
+    asked = {it["name"] for it in r.ask_items}
+    assert asked <= {"sim_env"}  # only the genuinely-missing one
+    assert not (asked & set(state.confirmed))  # never re-ask a confirmed param

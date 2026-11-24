@@ -38,6 +38,9 @@ from .state import (
 )
 from . import changeawareness
 from . import gaps as gaps_mod
+from . import defaults as defaults_mod
+from . import ask as ask_mod
+from . import reasoner as reasoner_mod
 
 
 # Outcome kinds surfaced to the caller (service/GUI).
@@ -46,6 +49,7 @@ OUTCOME_NEEDS_INPUT = "NeedsInput"
 OUTCOME_GENERATION_FAILED = "GenerationFailed"
 OUTCOME_DRY_RUN_FAILED = "DryRunFailed"
 OUTCOME_CLARIFY = "Clarify"  # change-awareness raised a churn clarification
+OUTCOME_ANSWER = "Answer"    # reasoner answered a question / reacted to a manual edit
 
 
 @dataclass
@@ -65,6 +69,9 @@ class TurnResult:
     mutated: List[str] = field(default_factory=list)
     clarifications: List[str] = field(default_factory=list)  # change-awareness questions
     knowledge_gaps: List[str] = field(default_factory=list)   # advisory design-choice questions
+    ask_items: List[dict] = field(default_factory=list)       # humanized asks (label/doc/example)
+    intent: str = "build"                                     # reasoner-decided intent
+    defaults_applied: List[str] = field(default_factory=list) # params auto-filled this turn
     attempts: int = 1
     status: str = STATUS_DESIGNING
 
@@ -100,6 +107,8 @@ class Controller:
         self.max_repairs = max_repairs
         # the accumulated free-text intent per session (Option A re-parse input)
         self._intent: Dict[str, str] = {}
+        # the open slots from the previous NeedsInput, per session (for reasoner context)
+        self._last_slots: Dict[str, list] = {}
         # MutationRecords produced by the most recent run_turn (for the ledger)
         self.last_records: list = []
 
@@ -113,18 +122,76 @@ class Controller:
         user_text: str,
         *,
         tracer: Tracer = NULL_TRACER,
+        recent_messages: Optional[List[Mapping[str, str]]] = None,
+        manual_review: bool = False,
     ) -> TurnResult:
-        """Run one conversational turn against ``state`` and return a TurnResult.
+        """Run one conversational turn as the two-agent loop:
 
-        Mutates ``state`` in place (turn counter, confirmed via apply_mutation,
-        summary, status). Does NOT persist — the caller/service owns the store.
+          1. REASONER (Agent 1) reads the curated state context + the message and
+             returns a plan (intent / answer / ask / defaults / run_extractor).
+          2. Apply the reasoner's proposed smart defaults via the single
+             ``apply_mutation`` path (``source="agent_default"``).
+          3. If the plan says so, run the EXTRACTOR (Agent 2 = unchanged
+             ``generate_config``) to (re)build config from the accumulated request.
+          4. Compose the assistant turn by intent: a question/manual_review is
+             ANSWERED (prose, no slot dump); a build surfaces a humanized ask.
+
+        Mutates ``state`` in place; does NOT persist (the service owns the store).
         """
         state.turn += 1
         sid = state.session_id
         self.last_records = []
+        open_slots = [s.name for s in self._last_slots.get(sid, [])]
+
+        # --- Agent 1: reason over the full picture ---------------------------
+        context = reasoner_mod.build_context(
+            state, user_text,
+            recent_messages=recent_messages,
+            open_slots=open_slots,
+            manual_review=manual_review,
+        )
+        with tracer.span("reason"):
+            plan = reasoner_mod.run_reasoner(self.provider, context)
+        tracer.emit("reason", message=f"intent={plan.intent} run_extractor={plan.run_extractor}",
+                    intent=plan.intent, notes=plan.notes)
+
+        # --- apply reasoner-proposed smart defaults (single write path) ------
+        defaults_applied: List[str] = []
+        proposed = {p: defaults_mod.default_for(p) for p in plan.defaults
+                    if defaults_mod.has_default(p)}
+        if proposed:
+            recs = apply_mutation(state, proposed, source="agent_default")
+            self.last_records += recs
+            defaults_applied = [r.param for r in recs]
+
+        # --- a pure question / smalltalk: answer, don't extract --------------
+        if plan.intent in (reasoner_mod.INTENT_QUESTION, reasoner_mod.INTENT_SMALLTALK) \
+                and not plan.run_extractor:
+            state.summary = _summarize(state)
+            return TurnResult(
+                outcome=OUTCOME_ANSWER,
+                assistant_message=plan.answer or "Happy to help — what would you like to know?",
+                config=dict(state.confirmed),
+                intent=plan.intent,
+                defaults_applied=defaults_applied,
+                status=state.status,
+            )
+
+        # --- a manual-edit review: react, don't extract ----------------------
+        if plan.intent == reasoner_mod.INTENT_MANUAL_REVIEW and not plan.run_extractor:
+            state.summary = _summarize(state)
+            return TurnResult(
+                outcome=OUTCOME_ANSWER,
+                assistant_message=plan.answer or "Got it — I've noted your change.",
+                config=dict(state.confirmed),
+                intent=plan.intent,
+                defaults_applied=defaults_applied,
+                status=state.status,
+            )
+
+        # --- Agent 2: run the (unchanged) extractor --------------------------
         self._intent[sid] = _accumulate_intent(self._intent.get(sid, ""), user_text)
         prompt = self._intent[sid]
-
         with tracer.span("turn"):
             outcome = generate_config(
                 prompt,
@@ -134,11 +201,18 @@ class Controller:
                 do_dry_run=self.do_dry_run,
                 tracer=tracer,
             )
-        return self._classify(state, outcome)
+        result = self._classify(state, outcome, plan=plan)
+        result.intent = plan.intent
+        result.defaults_applied = defaults_applied
+        # if the reasoner also gave an answer (e.g. a build turn that also explained),
+        # prepend it to the assistant message
+        if plan.answer and plan.intent == reasoner_mod.INTENT_QUESTION:
+            result.assistant_message = f"{plan.answer}\n\n{result.assistant_message}"
+        return result
 
     # ---- outcome classification ------------------------------------------------
 
-    def _classify(self, state: SessionState, outcome) -> TurnResult:
+    def _classify(self, state: SessionState, outcome, *, plan=None) -> TurnResult:
         if isinstance(outcome, GeneratedConfig):
             mutated = self._merge(state, outcome.config)
             # change-awareness: a churning param should prompt a clarification rather
@@ -184,15 +258,23 @@ class Controller:
             state.summary = _summarize(state)
             state.turn_context = derive_turn_context(
                 state, missing_mandatory=len(outcome.slots))
-            ask = ", ".join(s.name for s in outcome.slots)
+            # remember the open slots so the NEXT turn's reasoner context has them
+            self._last_slots[state.session_id] = list(outcome.slots)
+            # humanized ask: reasoner's chosen 'ask' subset if any, else all slots —
+            # rendered with labels/docs/examples, never re-asking a confirmed param
+            ask_names = (plan.ask if (plan and plan.ask) else
+                         [s.name for s in outcome.slots])
+            items = ask_mod.humanize_asks(ask_names, state.confirmed)
+            if not items:  # reasoner narrowed to nothing still-missing -> fall back to slots
+                items = ask_mod.humanize_asks([s.name for s in outcome.slots], state.confirmed)
+            msg = ask_mod.render_ask_text(items) or "I need a bit more detail to continue."
             return TurnResult(
                 outcome=OUTCOME_NEEDS_INPUT,
-                assistant_message=(f"I need a bit more to make this runnable — "
-                                   f"please specify: {ask}." if ask else
-                                   "I need a bit more detail."),
+                assistant_message=msg,
                 config=dict(state.confirmed),
                 slots=list(outcome.slots),
                 other_errors=dict(outcome.other_errors),
+                ask_items=[it.to_json() for it in items],
                 mutated=mutated,
                 attempts=outcome.attempts,
                 status=state.status,
@@ -226,9 +308,10 @@ class Controller:
 
     def _merge(self, state: SessionState, config: Mapping[str, object]) -> List[str]:
         """Merge an agent-produced config into confirmed via the single mutation
-        path, then flip any change-requests it satisfied. Records are stashed on
-        ``self.last_records`` so the service can persist them to the ledger."""
+        path, then flip any change-requests it satisfied. Records are appended to
+        ``self.last_records`` (which may already hold this turn's default records)
+        so the service persists them all to the ledger."""
         records = apply_mutation(state, dict(config), source="agent")
-        self.last_records = records
+        self.last_records += records
         mark_satisfied_requests(state)
         return [r.param for r in records]
