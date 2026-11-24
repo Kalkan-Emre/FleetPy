@@ -13,6 +13,13 @@ fleet size or demand file would bias a study. Missing mandatory parameters are
 surfaced as slots for the caller to fill (the Rasa-style slot-filling hook),
 driven directly off ``validate.resolve_mandatory_params``. Invalid-but-present
 values are a model mistake and are sent back as a correction instead.
+
+**Inner repair loop is OFF by default (``max_repairs=0``, M2.4+):** the extractor
+makes a single attempt per turn and the OUTER two-agent loop (reasoner + session
+state, see ``session/``) owns all iteration — an invalid or under-specified
+extraction surfaces as ``NeedsInput``/``other_errors`` (or ``GenerationFailed``)
+and the next turn's reasoner handles it, rather than a silent inner re-ask. The
+bounded repair loop below is kept intact; set ``max_repairs>0`` to re-enable it.
 """
 from __future__ import annotations
 
@@ -134,7 +141,7 @@ def generate_config(
     provider: Provider,
     *,
     constant: Optional[Mapping[str, object]] = None,
-    max_repairs: int = 1,
+    max_repairs: int = 0,
     do_dry_run: bool = True,
     tracer: Tracer = NULL_TRACER,
 ):

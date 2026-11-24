@@ -64,7 +64,7 @@ try:
     class GenerateRequest(BaseModel):
         prompt: str = Field(..., min_length=1)
         constant: Optional[Dict[str, _Any]] = None
-        max_repairs: int = 1
+        max_repairs: int = 0   # inner repair loop OFF by default; set >0 to re-enable
         do_dry_run: bool = True
 except ImportError:  # pragma: no cover - pydantic ships with fastapi
     GenerateRequest = None  # type: ignore[assignment]
@@ -112,7 +112,7 @@ def handle_generate(
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("'prompt' is required and must be a non-empty string")
     constant = request.get("constant") or None
-    max_repairs = int(request.get("max_repairs", 1))
+    max_repairs = int(request.get("max_repairs", 0))  # inner repair loop OFF by default
     do_dry_run = bool(request.get("do_dry_run", True))
 
     request_id = uuid.uuid4().hex[:8]

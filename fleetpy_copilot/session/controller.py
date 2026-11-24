@@ -101,7 +101,12 @@ class Controller:
     turns; owns nothing the inner engine owns.
     """
 
-    def __init__(self, provider: Provider, *, do_dry_run: bool = True, max_repairs: int = 1):
+    def __init__(self, provider: Provider, *, do_dry_run: bool = True, max_repairs: int = 0):
+        # max_repairs=0: the extractor makes ONE attempt per turn (inner repair loop
+        # OFF). The outer two-agent loop (reasoner + conversation state) owns all
+        # iteration — a bad/under-specified extraction surfaces as NeedsInput/
+        # other_errors and the next turn's reasoner handles it, rather than a silent
+        # inner re-ask. Set >0 to re-enable the bounded inner repair loop.
         self.provider = provider
         self.do_dry_run = do_dry_run
         self.max_repairs = max_repairs
