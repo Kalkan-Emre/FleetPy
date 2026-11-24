@@ -199,3 +199,55 @@ def test_raising_provider_propagates():
 
 def test_mockprovider_satisfies_protocol():
     assert isinstance(MockProvider([{}]), Provider)
+
+
+# --- model replies in prose (broke the JSON contract) --------------------------
+
+from fleetpy_copilot.llm._prompting import ReplyParseError
+from fleetpy_copilot.llm.provider import GenerationCall
+
+
+class _ProseThenJsonProvider:
+    """Simulates a real provider whose model replies in PROSE on the first call
+    (parse fails) and then returns a valid config on the retry — exactly the hai
+    case the user hit. ``generate_verbose`` raises ReplyParseError like the real
+    OpenAICompatProvider does when the reply has no JSON."""
+
+    def __init__(self, good):
+        self.good = good
+        self.calls = 0
+
+    def generate_verbose(self, prompt, *, correction=None, schema_hint=None):
+        self.calls += 1
+        if self.calls == 1:
+            raise ReplyParseError("no JSON object found in reply: 'I need clarification...'")
+        return GenerationCall(config=dict(self.good), raw_reply="{...}")
+
+    def generate(self, prompt, *, correction=None, schema_hint=None):
+        return self.generate_verbose(prompt, correction=correction).config
+
+
+class _AlwaysProseProvider:
+    """Model that never returns JSON — always prose."""
+    def generate_verbose(self, prompt, *, correction=None, schema_hint=None):
+        raise ReplyParseError("no JSON object found in reply: 'Sure! Here is...'")
+
+    def generate(self, prompt, *, correction=None, schema_hint=None):
+        return self.generate_verbose(prompt, correction=correction).config
+
+
+def test_prose_reply_is_repaired_not_crashed(good_config):
+    # a prose first reply must NOT crash the request; it routes to a correction and
+    # the retry converges to a valid config
+    provider = _ProseThenJsonProvider(good_config)
+    out = generate_config("ir-only on example network", provider, do_dry_run=False, max_repairs=1)
+    assert isinstance(out, GeneratedConfig)
+    assert provider.calls == 2  # first prose -> correction -> JSON
+
+
+def test_persistent_prose_returns_generation_failed_not_exception():
+    # a model that NEVER returns JSON must yield GenerationFailed (a typed outcome),
+    # never an unhandled exception that 500s the request
+    out = generate_config("x", _AlwaysProseProvider(), do_dry_run=False, max_repairs=1)
+    assert isinstance(out, GenerationFailed)
+    assert out.attempts == 2

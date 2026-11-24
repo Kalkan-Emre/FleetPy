@@ -17,6 +17,18 @@ from typing import Dict, Mapping, Optional
 
 from fleetpy_copilot.core import schema
 
+
+class ReplyParseError(ValueError):
+    """The model's reply did not contain a usable ``{param: value}`` JSON object.
+
+    Distinct from a transport error: the call succeeded but the model broke the
+    output contract (e.g. replied in prose). Subclasses ``ValueError`` so existing
+    ``except ValueError`` callers keep working; ``generate_config`` catches it
+    specifically and routes it into the repair loop as a correction rather than
+    crashing the request.
+    """
+
+
 #: Version of the prompt surface (system + user builders below). Bump whenever the
 #: wording or grounding changes, and add a PROMPT_CHANGELOG.md entry, so a scoreboard
 #: can be attributed to the exact prompt that produced it (M2.5).
@@ -83,7 +95,7 @@ def parse_reply(text: str) -> Dict[str, object]:
     be recovered — the caller (a provider) turns that into a correction/retry.
     """
     if text is None:
-        raise ValueError("empty reply")
+        raise ReplyParseError("empty reply")
     candidate = text.strip()
 
     fenced = _FENCE_RE.search(candidate)
@@ -95,9 +107,12 @@ def parse_reply(text: str) -> Dict[str, object]:
     except json.JSONDecodeError:
         start, end = candidate.find("{"), candidate.rfind("}")
         if start == -1 or end == -1 or end <= start:
-            raise ValueError(f"no JSON object found in reply: {text[:200]!r}")
-        obj = json.loads(candidate[start : end + 1])
+            raise ReplyParseError(f"no JSON object found in reply: {text[:200]!r}")
+        try:
+            obj = json.loads(candidate[start : end + 1])
+        except json.JSONDecodeError:
+            raise ReplyParseError(f"no valid JSON object in reply: {text[:200]!r}")
 
     if not isinstance(obj, dict):
-        raise ValueError(f"reply JSON is not an object: {type(obj).__name__}")
+        raise ReplyParseError(f"reply JSON is not an object: {type(obj).__name__}")
     return obj

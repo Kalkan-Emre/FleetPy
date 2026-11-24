@@ -23,6 +23,7 @@ from typing import Dict, List, Mapping, Optional
 from fleetpy_copilot.core import schema
 from fleetpy_copilot.core.dryrun import DryRunResult, dry_run_tmp
 from fleetpy_copilot.llm.provider import GenerationCall, Provider
+from fleetpy_copilot.llm._prompting import ReplyParseError
 from .trace import NULL_TRACER, Tracer
 from fleetpy_copilot.core.validate import ValidationResult, validate
 
@@ -176,6 +177,28 @@ def generate_config(
             call_started = time.monotonic()
             try:
                 call = _provider_call(provider, prompt, correction)
+            except ReplyParseError as exc:
+                # The call SUCCEEDED but the model broke the JSON contract (e.g. it
+                # replied in prose / asked for clarification). That is a model mistake,
+                # not a transport failure — route it into the repair loop with a
+                # correction instead of crashing the request. If the budget is
+                # exhausted it falls through to GenerationFailed below.
+                elapsed_ms = int((time.monotonic() - call_started) * 1000)
+                tracer.emit(
+                    "repair",
+                    attempt=attempts,
+                    message=f"reply was not JSON ({exc}); re-asking for a JSON object",
+                    elapsed_ms=elapsed_ms,
+                )
+                correction = (
+                    "Your previous reply was not a JSON object. Reply with ONLY a single "
+                    "JSON object mapping FleetPy parameter names to values for everything "
+                    "you can infer from the request; omit anything you are unsure of. No "
+                    "prose, no questions, no markdown fences."
+                )
+                last = ValidationResult()
+                last_candidate = {}
+                continue
             except Exception as exc:  # transport/provider failure — surface, don't swallow
                 elapsed_ms = int((time.monotonic() - call_started) * 1000)
                 tracer.emit(
