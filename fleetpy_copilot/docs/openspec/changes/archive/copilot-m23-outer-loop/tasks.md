@@ -85,8 +85,8 @@
 
 ## 13. docs — update canonical docs + diagrams, archive the change
 
-- [ ] 13.1 Update `/Users/I776244/Desktop/IDP/docs/copilot/` 02 (state model as-built), 05 (flip M2.3→BUILT; fix stale 313→current count), 01 (M2.3 ✅; v1 Run scope + documented full-loop future), 06 (UI as-built; flip ⬜ testing rows that are now ✅)
-- [ ] 13.2 Update HTML diagrams (`fleetpy-copilot-architecture.html`, `validation-layer-diagram.html`) to show the outer loop / session layer / GUI
-- [ ] 13.3 Re-copy the updated docs into the gitignored `fleetpy_copilot/docs/copilot/`
-- [ ] 13.4 Document the full-loop future requirement (Run launches `run_scenarios.py` + streams progress) in design.md / doc 01
-- [ ] 13.5 Archive the OpenSpec change (`openspec-archive-change`) once implementation is complete and the suite is green
+- [x] 13.1 Updated `/Users/I776244/Desktop/IDP/docs/copilot/` 02 (state model as-built), 05 (flip M2.3→BUILT; 313→392), 01 (M2.3 ✅; v1 Run scope + documented full-loop future), 06 (UI as-built; flipped the testing rows now ✅)
+- [x] 13.2 Updated `fleetpy-copilot-architecture.html` M2.3 labels/cards to BUILT (validation-layer-diagram.html needed no status change — it describes the inner loop)
+- [x] 13.3 Re-copied the updated docs (01/02/05/06 + architecture.html) into the gitignored `fleetpy_copilot/docs/copilot/`
+- [x] 13.4 Documented the full-loop future requirement (Run launches `run_scenarios.py` + streams progress) in design.md / doc 01 / doc 06
+- [x] 13.5 Archive the OpenSpec change (`openspec archive copilot-m23-outer-loop`) — specs synced into `openspec/specs/`, change moved to `openspec/changes/archive/`
