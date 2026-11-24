@@ -43,3 +43,24 @@ def test_render_empty():
 def test_example_for_known_friendly_param():
     items = humanize_asks(["end_time"], confirmed={})
     assert items[0].example == "e.g. 7200 (seconds = 2h)"
+
+
+# --- data/-backed asks (M2.4 + data folder) ------------------------------------
+
+def test_file_backed_field_shows_ondisk_options():
+    items = humanize_asks(["network_name"], confirmed={})
+    it = items[0]
+    assert "example_network" in it.options
+    assert it.example and "available:" in it.example  # real files, not a generic hint
+
+
+def test_rq_file_options_gated_on_demand_and_network():
+    # without demand+network -> no options offered
+    bare = humanize_asks(["rq_file"], confirmed={})[0]
+    assert bare.options == []
+    # with both set -> real request files
+    ready = humanize_asks(
+        ["rq_file"],
+        confirmed={"demand_name": "example_demand", "network_name": "example_network"},
+    )[0]
+    assert "example_100.csv" in ready.options

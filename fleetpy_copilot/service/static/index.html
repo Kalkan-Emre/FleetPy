@@ -46,6 +46,12 @@
   .msg.assistant { background: var(--panel2); border-bottom-left-radius: 3px; }
   .msg.thinking { background: transparent; color: var(--dim); font-style: italic; }
   .qlist { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
+  .optrow { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .optlabel { color: var(--dim); font-size: 11px; margin-right: 2px; }
+  .optchip { font-size: 11px; padding: 3px 9px; border: 1px solid var(--accent);
+           background: rgba(77,163,255,.1); color: var(--accent); border-radius: 12px;
+           cursor: pointer; }
+  .optchip:hover { background: rgba(77,163,255,.22); }
   .composer { border-top: 1px solid var(--line); padding: 12px; display: flex; gap: 8px; background: var(--panel); }
   .composer textarea { flex: 1; resize: none; height: 42px; padding: 10px; border-radius: 8px;
            border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }
@@ -170,6 +176,15 @@
           <ul class="qlist" x-show="m.questions && m.questions.length">
             <template x-for="q in (m.questions||[])" :key="q"><li x-text="q"></li></template>
           </ul>
+          <!-- clickable on-disk options for file-backed fields (data/ catalog) -->
+          <template x-for="ai in (m.askItems||[])" :key="ai.name">
+            <div class="optrow" x-show="ai.options && ai.options.length">
+              <span class="optlabel" x-text="ai.label + ':'"></span>
+              <template x-for="opt in ai.options" :key="opt">
+                <button class="optchip" @click="pickOption(ai.name, opt)" x-text="opt"></button>
+              </template>
+            </div>
+          </template>
         </div>
       </template>
       <div class="msg assistant thinking" x-show="thinking">thinking…</div>
@@ -383,6 +398,13 @@ function copilot() {
       this.thinking = false; await this.refreshSessions(); this.scrollDown();
     },
 
+    pickOption(field, value) {
+      // clicking an on-disk option fills the composer with a natural-language answer
+      // the reasoner/extractor will parse (keeps the free-text, no-dict invariant)
+      this.draft = `use ${field} ${value}`;
+      this.$nextTick(() => this.$refs.input && this.$refs.input.focus());
+    },
+
     async consumeSSE(resp) {
       const reader = resp.body.getReader(); const dec = new TextDecoder();
       let buf = "";
@@ -415,7 +437,8 @@ function copilot() {
         questions = [...questions, ...(d.clarifications||[]), ...(d.knowledge_gaps||[])];
         // an Answer turn (question / manual review) is prose only — no question chips
         if (d.outcome === "Answer") questions = [];
-        this.messages.push({role:"assistant", content:d.assistant_message, questions});
+        this.messages.push({role:"assistant", content:d.assistant_message, questions,
+                            askItems: d.ask_items || []});
         this.config = d.config||this.config; this.status = d.status||this.status;
         this.refreshState();
       } else if (ev==="error") {

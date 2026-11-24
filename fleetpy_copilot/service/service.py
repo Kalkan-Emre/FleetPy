@@ -235,6 +235,15 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
         cat = _schema.param_catalog()
         return {"params": json.loads(json.dumps(cat, default=str)), "count": len(cat)}
 
+    @app.get("/data-catalog")
+    def data_catalog() -> Dict[str, object]:
+        """File-backed field options discovered from FleetPy's data/ tree
+        (networks, demands, vehicle types, zones, infra, and the conditional
+        rq_file-by-(demand,network) map). Static, scanned once; for the GUI
+        selectors and as ground truth for the reasoner."""
+        from fleetpy_copilot.session import datacatalog
+        return json.loads(json.dumps(datacatalog.catalog(), default=str))
+
     @app.post("/generate")
     def generate(req: GenerateRequest = Body(...)) -> Dict[str, object]:
         try:

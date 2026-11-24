@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional
 
 from fleetpy_copilot.core import schema
+from . import datacatalog
 
 
 @dataclass
@@ -26,10 +27,16 @@ class AskItem:
     doc: str
     valid_values: List[str]
     example: Optional[str] = None
+    options: List[str] = None  # on-disk choices (data/-backed fields); None if n/a
+
+    def __post_init__(self):
+        if self.options is None:
+            self.options = []
 
     def to_json(self) -> Dict[str, object]:
         return {"name": self.name, "label": self.label, "doc": self.doc,
-                "valid_values": list(self.valid_values), "example": self.example}
+                "valid_values": list(self.valid_values), "example": self.example,
+                "options": list(self.options)}
 
 
 # a few friendly examples for common opaque params (purely cosmetic hints)
@@ -42,7 +49,11 @@ _EXAMPLES: Dict[str, str] = {
 }
 
 
-def _example_for(name: str, valid_values: List[str]) -> Optional[str]:
+def _example_for(name: str, valid_values: List[str], options: Optional[List[str]] = None) -> Optional[str]:
+    # prefer real on-disk options for file-backed fields
+    if options:
+        shown = ", ".join(options[:6]) + ("…" if len(options) > 6 else "")
+        return "available: " + shown
     if name in _EXAMPLES:
         return _EXAMPLES[name]
     if valid_values:
@@ -55,7 +66,12 @@ def humanize_asks(
     confirmed: Mapping[str, object],
 ) -> List[AskItem]:
     """Build readable :class:`AskItem`s for ``params`` not already in ``confirmed``,
-    de-duplicated and in a stable order. Unknown names are skipped."""
+    de-duplicated and in a stable order. Unknown names are skipped.
+
+    For file-backed fields (``network_name``/``demand_name``/``rq_file``/…) the real
+    on-disk options from :mod:`datacatalog` are attached and used as the example, so
+    the user picks an existing file rather than typing a name blind. ``rq_file`` is
+    conditional — its options are empty until demand+network are set."""
     seen = set()
     items: List[AskItem] = []
     for name in params:
@@ -63,12 +79,14 @@ def humanize_asks(
             continue
         seen.add(name)
         vals = schema.valid_values_for(name)
+        options = datacatalog.options_for(name, dict(confirmed))
         items.append(AskItem(
             name=name,
             label=schema.humanize(name),
             doc=schema.doc_for(name),
             valid_values=vals,
-            example=_example_for(name, vals),
+            example=_example_for(name, vals, options),
+            options=options,
         ))
     return items
 

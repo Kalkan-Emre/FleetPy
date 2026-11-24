@@ -30,6 +30,7 @@ from typing import Dict, List, Mapping, Optional
 
 from fleetpy_copilot.core import schema
 from .state import SessionState
+from . import datacatalog
 
 # valid intents; anything else is coerced to "build"
 INTENT_BUILD = "build"
@@ -128,6 +129,14 @@ def build_context(
         for e in schema.param_catalog() if e["name"] in relevant
     ][:catalog_limit]
 
+    # on-disk options for file-backed fields among the open slots, so the reasoner
+    # offers only files that exist (rq_file is conditional on demand+network).
+    data_options = {}
+    for p in set(open_slots or []):
+        opts = datacatalog.options_for(p, dict(state.confirmed))
+        if opts:
+            data_options[p] = opts
+
     return {
         "user_message": user_text,
         "recent_messages": recent_messages or [],
@@ -137,6 +146,7 @@ def build_context(
         "change_requests": [c.to_json() for c in state.change_requests],
         "knowledge_gaps": [g.to_json() for g in state.knowledge_gaps],
         "open_slots": list(open_slots or []),
+        "data_options": data_options,
         "manual_review": manual_review,
         "catalog": catalog,
     }
