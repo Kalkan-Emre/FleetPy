@@ -159,6 +159,47 @@ def test_factory_openai_requires_key(monkeypatch):
         make_provider("openai")
 
 
+# --- server provider policy: real keys or no server ----------------------------
+
+def test_server_provider_rejects_mock(monkeypatch):
+    from fleetpy_copilot.llm.providers import make_server_provider
+    monkeypatch.setenv("COPILOT_PROVIDER", "mock")
+    with pytest.raises(ValueError, match="mock"):
+        make_server_provider()
+
+
+def test_server_provider_rejects_unset(monkeypatch):
+    from fleetpy_copilot.llm.providers import make_server_provider
+    monkeypatch.delenv("COPILOT_PROVIDER", raising=False)
+    with pytest.raises(ValueError, match="COPILOT_PROVIDER"):
+        make_server_provider()
+
+
+def test_server_provider_hai_requires_own_token(monkeypatch):
+    from fleetpy_copilot.llm.providers import make_server_provider
+    monkeypatch.setenv("COPILOT_PROVIDER", "hai")
+    monkeypatch.delenv("HAI_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "anthropic-tok")  # must NOT satisfy hai
+    with pytest.raises(ValueError, match="HAI_API_KEY"):
+        make_server_provider()
+
+
+def test_server_provider_hai_with_token_ok(monkeypatch):
+    from fleetpy_copilot.llm.providers import make_server_provider
+    monkeypatch.setenv("COPILOT_PROVIDER", "hai")
+    monkeypatch.setenv("HAI_API_KEY", "hai-tok")
+    p = make_server_provider()
+    assert p.token == "hai-tok"
+
+
+def test_hai_does_not_fall_back_to_anthropic_token(monkeypatch):
+    # hai's token is its OWN credential — an Anthropic token must not leak into it
+    monkeypatch.delenv("HAI_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "anthropic-secret")
+    p = make_provider("hai")
+    assert p.token == ""  # no cross-service fallback
+
+
 def test_factory_unknown_name_fails_loudly():
     with pytest.raises(ValueError) as exc:
         make_provider("gemini")
@@ -195,10 +236,10 @@ def _hai_reachable() -> bool:
     import urllib.request
 
     base = os.environ.get("HAI_BASE_URL", "http://localhost:6655")
-    token = os.environ.get("HAI_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN", "")
+    token = os.environ.get("HAI_API_KEY", "")  # hai's own token — no Anthropic fallback
     if not token:
         return False  # no credential -> a live call can't authorize -> skip, don't fail
-    url = f"{base}/litellm/v1/chat/completions"
+    url = f"{base}{os.environ.get('HAI_CHAT_PATH', '/litellm/v1/chat/completions')}"
     body = json.dumps({
         "model": os.environ.get("HAI_MODEL", "claude-haiku-4-5"),
         "max_tokens": 1,

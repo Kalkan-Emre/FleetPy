@@ -182,9 +182,12 @@ class AnthropicProvider:
 # --- the one-switch factory ----------------------------------------------------
 
 def _hai_provider() -> OpenAICompatProvider:
+    # The hai proxy token is its OWN credential, separate from any Anthropic token —
+    # read HAI_API_KEY only; do NOT fall back to ANTHROPIC_AUTH_TOKEN (that would send
+    # one service's secret to another).
     return OpenAICompatProvider(
         base_url=os.environ.get("HAI_BASE_URL", "http://localhost:6655"),
-        token=os.environ.get("HAI_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN", ""),
+        token=os.environ.get("HAI_API_KEY", ""),
         model=os.environ.get("HAI_MODEL", "claude-haiku-4-5"),
         chat_path=os.environ.get("HAI_CHAT_PATH", "/litellm/v1/chat/completions"),
     )
@@ -226,10 +229,61 @@ _REGISTRY = {
 def make_provider(name: Optional[str] = None) -> Provider:
     """Return the ``Provider`` selected by ``name`` (default: ``$COPILOT_PROVIDER``,
     falling back to ``mock``). Raises ``ValueError`` for an unknown name, listing
-    the valid choices — a wrong switch fails loudly, never silently falls back."""
+    the valid choices — a wrong switch fails loudly, never silently falls back.
+
+    This is the library/test entry point and still allows ``mock`` (the tests and
+    eval harness depend on the deterministic offline provider). The *running
+    service* uses :func:`make_server_provider`, which refuses ``mock``.
+    """
     choice = (name or os.environ.get("COPILOT_PROVIDER", "mock")).strip().lower()
     if choice not in _REGISTRY:
         raise ValueError(
             f"unknown COPILOT_PROVIDER {choice!r}; choose one of {sorted(_REGISTRY)}"
         )
     return _REGISTRY[choice]()
+
+
+#: Providers that talk to a real LLM (everything except the offline mock).
+REAL_PROVIDERS = tuple(n for n in _REGISTRY if n != "mock")
+
+
+def make_server_provider(name: Optional[str] = None) -> Provider:
+    """Build the provider for the RUNNING SERVICE, refusing the offline mock.
+
+    The server must talk to a real LLM or not start at all: a silent fake copilot
+    is worse than a clear failure. Requires ``COPILOT_PROVIDER`` to name a real
+    backend (``hai``/``openai``/``anthropic``) AND that backend's key/endpoint to be
+    present (each builder raises if its key is missing). Raises ``ValueError`` with
+    actionable guidance otherwise. Tests/eval still use :func:`make_provider`.
+    """
+    choice = (name or os.environ.get("COPILOT_PROVIDER", "")).strip().lower()
+    if not choice:
+        raise ValueError(
+            "COPILOT_PROVIDER is not set. The server needs a real LLM provider — set "
+            f"COPILOT_PROVIDER to one of {list(REAL_PROVIDERS)} (and its API key), "
+            "e.g. COPILOT_PROVIDER=anthropic with ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN "
+            "(a .env file is loaded automatically). The offline 'mock' is for tests only."
+        )
+    if choice == "mock":
+        raise ValueError(
+            "COPILOT_PROVIDER=mock is not allowed for the running server (it is an "
+            "offline fake for tests). Use a real provider: "
+            f"{list(REAL_PROVIDERS)} — e.g. COPILOT_PROVIDER=hai or =anthropic, with a key."
+        )
+    if choice not in _REGISTRY:
+        raise ValueError(
+            f"unknown COPILOT_PROVIDER {choice!r}; choose one of {list(REAL_PROVIDERS)}"
+        )
+    provider = _REGISTRY[choice]()  # builder raises if its key/endpoint is missing
+    # the hai OpenAI-compat builder tolerates an empty token (some proxies need none);
+    # for the SERVER we require one, since a tokenless hai call 401s at request time.
+    token = getattr(provider, "token", None)
+    if choice == "hai" and not token:
+        raise ValueError(
+            "COPILOT_PROVIDER=hai but no token is set. Provide the proxy token via "
+            "HAI_API_KEY (or ANTHROPIC_AUTH_TOKEN), e.g. in a .env file. If your proxy "
+            "needs no token, use COPILOT_PROVIDER=anthropic pointed at it via "
+            "ANTHROPIC_BASE_URL instead."
+        )
+    return provider
+

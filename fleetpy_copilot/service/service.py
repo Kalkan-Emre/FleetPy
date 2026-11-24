@@ -32,7 +32,8 @@ from fleetpy_copilot.pipeline.generate import (
     generate_config,
 )
 from fleetpy_copilot.llm.provider import Provider
-from fleetpy_copilot.llm.providers import make_provider
+from fleetpy_copilot.llm.providers import make_provider, make_server_provider
+from fleetpy_copilot.llm._env import load_dotenv
 from fleetpy_copilot.pipeline.trace import (
     CollectingTracer,
     CompositeTracer,
@@ -187,7 +188,13 @@ def _print_summary(request_id: str, outcome, provider, elapsed_ms: int) -> None:
 
 def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = None):
     """Build the FastAPI app. Imports FastAPI lazily so the core stays importable
-    without it. ``provider`` defaults to the ``$COPILOT_PROVIDER`` selection."""
+    without it.
+
+    ``provider`` is normally passed in by :func:`main` (which enforces a real
+    provider). When omitted it falls back to ``make_provider()`` — used by tests,
+    which pass an explicit (often mock) provider. The *running server* never calls
+    this without a real provider.
+    """
     from fastapi import Body, FastAPI, HTTPException
     from fastapi.responses import StreamingResponse
     from fastapi.staticfiles import StaticFiles
@@ -299,14 +306,32 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
 
 
 def main() -> None:
-    """Entry point: ``python -m fleetpy_copilot`` / ``-m fleetpy_copilot.service``."""
+    """Entry point: ``python -m fleetpy_copilot`` / ``-m fleetpy_copilot.service``.
+
+    Loads a ``.env`` file (if present) so the proxy/API key persists across runs,
+    then builds a REAL provider via ``make_server_provider`` — the server refuses to
+    start on the offline ``mock`` or without a key, failing with a clear message
+    instead of launching a fake copilot.
+    """
     import uvicorn
 
-    provider = make_provider()
+    env_path = os.environ.get("COPILOT_ENV_FILE", ".env")
+    applied = load_dotenv(env_path)
+    if applied:
+        print(_c(f"● loaded {len(applied)} var(s) from {env_path}", "dim"), file=sys.stderr)
+
+    try:
+        provider = make_server_provider()
+    except ValueError as exc:
+        print(_c("✗ cannot start: ", "bold", "red") + _c(str(exc), "red"), file=sys.stderr)
+        raise SystemExit(2)
+
+    desc = getattr(provider, "describe", lambda: {})()
+    label = f"{desc.get('provider', type(provider).__name__)}/{desc.get('model', '?')}"
     print(
         _c("● copilot", "bold", "green")
         + _c(f" listening on http://{DEFAULT_HOST}:{DEFAULT_PORT}", "cyan")
-        + _c(f"  provider={type(provider).__name__}", "dim"),
+        + _c(f"  provider={label}  endpoint={desc.get('endpoint', '?')}", "dim"),
         file=sys.stderr,
     )
     uvicorn.run(make_app(provider), host=DEFAULT_HOST, port=DEFAULT_PORT, log_level="warning")
