@@ -19,16 +19,16 @@
 
 ## 3. session/store — SQLite persistence
 
-- [ ] 3.1 Implement `session/store.py` (stdlib `sqlite3`) with idempotent schema creation for the 4 tables `sessions`/`messages`/`session_state`/`mutations` (ref: "SQLite persistence with four tables")
-- [ ] 3.2 Implement CRUD: create session, upsert serialized state, append message + mutation rows, load-by-id, list sidebar rows (depends on 1.2 — state serialization) (ref: "A turn writes message, state, and mutation rows", "Sessions survive restart and drive the sidebar")
-- [ ] 3.3 Keep the transcript distinct from the fine-tuning JSONL corpus and the per-request trace files (ref: "The transcript is memory, not training data or trace")
+- [x] 3.1 Implement `session/store.py` (stdlib `sqlite3`) with idempotent schema creation for the 4 tables `sessions`/`messages`/`session_state`/`mutations` (ref: "SQLite persistence with four tables")
+- [x] 3.2 Implement CRUD: create session, upsert serialized state, append message + mutation rows, load-by-id, list sidebar rows (depends on 1.2 — state serialization) (ref: "A turn writes message, state, and mutation rows", "Sessions survive restart and drive the sidebar")
+- [x] 3.3 Keep the transcript distinct from the fine-tuning JSONL corpus and the per-request trace files (ref: "The transcript is memory, not training data or trace")
 
 ## 4. tests — session/store
 
-- [ ] 4.1 Unit: idempotent init (open twice, no error, 4 tables present)
-- [ ] 4.2 Integration: create → advance → simulate restart (new store on same file) → reload-by-id equals pre-restart state; transcript intact (ref: "Reload after restart")
-- [ ] 4.3 Unit: sidebar listing returns one row per session with title/status/updated/summary
-- [ ] 4.4 Suite green (commit gate)
+- [x] 4.1 Unit: idempotent init (open twice, no error, 4 tables present)
+- [x] 4.2 Integration: create → advance → simulate restart (new store on same file) → reload-by-id equals pre-restart state; transcript intact (ref: "Reload after restart")
+- [x] 4.3 Unit: sidebar listing returns one row per session with title/status/updated/summary
+- [x] 4.4 Suite green (commit gate)
 
 ## 5. session/controller — the outer loop
 
