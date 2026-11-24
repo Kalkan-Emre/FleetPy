@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FleetPy Config Copilot</title>
+<script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #161c2b; --panel2: #1d2537; --line: #2a3346;
+    --text: #e6ebf5; --dim: #8a97b1; --accent: #4da3ff; --accent2: #2d7dd2;
+    --good: #35c08a; --warn: #e3b341; --bad: #ef6b6b; --chip: #243049;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+  .app { display: grid; grid-template-columns: 240px 1fr 420px; height: 100vh; }
+  .pane { height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); }
+  .pane:last-child { border-right: none; }
+
+  /* --- sidebar --- */
+  .sidebar { background: var(--panel); padding: 14px 12px; }
+  .brand { font-weight: 700; font-size: 15px; letter-spacing: .3px; margin-bottom: 4px; }
+  .brand small { color: var(--dim); font-weight: 400; display: block; font-size: 11px; }
+  .newbtn { width: 100%; margin: 12px 0; padding: 9px; border: none; border-radius: 8px;
+            background: var(--accent2); color: #fff; font-weight: 600; cursor: pointer; }
+  .newbtn:hover { background: var(--accent); }
+  .scope { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .scope button { flex: 1 1 45%; font-size: 11px; padding: 6px; border: 1px solid var(--line);
+            background: var(--panel2); color: var(--dim); border-radius: 6px; cursor: pointer; }
+  .scope button.sel { color: var(--text); border-color: var(--accent); }
+  .shead { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+           margin: 14px 0 6px; }
+  .sitem { padding: 8px 10px; border-radius: 7px; cursor: pointer; margin-bottom: 4px;
+           border: 1px solid transparent; }
+  .sitem:hover { background: var(--panel2); }
+  .sitem.active { background: var(--panel2); border-color: var(--accent); }
+  .sitem .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sitem .m { color: var(--dim); font-size: 11px; display: flex; justify-content: space-between; }
+
+  /* --- chat --- */
+  .chat { display: flex; flex-direction: column; background: var(--bg); }
+  .thread { flex: 1; overflow-y: auto; padding: 18px; }
+  .msg { max-width: 80%; margin-bottom: 14px; padding: 10px 13px; border-radius: 12px; white-space: pre-wrap; }
+  .msg.user { margin-left: auto; background: var(--accent2); color: #fff; border-bottom-right-radius: 3px; }
+  .msg.assistant { background: var(--panel2); border-bottom-left-radius: 3px; }
+  .msg.thinking { background: transparent; color: var(--dim); font-style: italic; }
+  .qlist { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
+  .composer { border-top: 1px solid var(--line); padding: 12px; display: flex; gap: 8px; background: var(--panel); }
+  .composer textarea { flex: 1; resize: none; height: 42px; padding: 10px; border-radius: 8px;
+           border: 1px solid var(--line); background: var(--panel2); color: var(--text); font: inherit; }
+  .composer button { padding: 0 18px; border: none; border-radius: 8px; background: var(--accent2);
+           color: #fff; font-weight: 600; cursor: pointer; }
+  .composer button:disabled { opacity: .5; cursor: default; }
+  .empty { color: var(--dim); text-align: center; margin-top: 30vh; }
+
+  /* --- config panel --- */
+  .artifact { background: var(--panel); padding: 14px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+  .tabs button { flex: 1; padding: 7px; border: 1px solid var(--line); background: var(--panel2);
+           color: var(--dim); border-radius: 7px; cursor: pointer; font-size: 12px; }
+  .tabs button.sel { color: var(--text); border-color: var(--accent); }
+  .status { padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-weight: 600; font-size: 13px; }
+  .status.designing { background: rgba(227,179,65,.12); color: var(--warn); }
+  .status.ready { background: rgba(53,192,138,.14); color: var(--good); }
+  .status.run { background: rgba(77,163,255,.14); color: var(--accent); }
+  .runbtn { width: 100%; padding: 11px; border: none; border-radius: 9px; font-weight: 700;
+           background: var(--good); color: #07271a; cursor: pointer; margin-bottom: 14px; }
+  .runbtn:disabled { background: var(--panel2); color: var(--dim); cursor: default; }
+  .param { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; }
+  .param:hover { background: var(--panel2); }
+  .param .k { color: var(--dim); flex: 0 0 44%; font-size: 12px; white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; }
+  .param .v { flex: 1; background: transparent; border: 1px solid transparent; color: var(--text);
+           font: inherit; padding: 3px 6px; border-radius: 5px; }
+  .param .v:focus { border-color: var(--accent); background: var(--bg); outline: none; }
+  .param .lock { cursor: pointer; opacity: .4; font-size: 12px; }
+  .param .lock.on { opacity: 1; color: var(--accent); }
+  .rules .rule { padding: 6px 8px; border-radius: 6px; margin-bottom: 4px; font-size: 12px; }
+  .rules .ok { color: var(--good); } .rules .fail { color: var(--bad); }
+  .legend { color: var(--dim); font-size: 11px; margin-top: 10px; line-height: 1.8; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .badge.ok { background: rgba(53,192,138,.18); color: var(--good); }
+  .badge.fail { background: rgba(239,107,107,.18); color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="app" x-data="copilot()" x-init="init()">
+
+  <!-- LEFT: session sidebar -->
+  <aside class="pane sidebar">
+    <div class="brand">FleetPy Copilot <small>config, by conversation</small></div>
+    <button class="newbtn" @click="newSession()">+ New study</button>
+    <div class="scope">
+      <template x-for="s in scopes" :key="s">
+        <button :class="{sel: scope===s}" @click="scope=s" x-text="s"></button>
+      </template>
+    </div>
+    <div class="shead">Experiments</div>
+    <template x-for="s in sessions" :key="s.id">
+      <div class="sitem" :class="{active: s.id===sid}" @click="openSession(s.id)">
+        <div class="t" x-text="s.title"></div>
+        <div class="m"><span x-text="s.status"></span><span x-text="shortTime(s.updated_at)"></span></div>
+      </div>
+    </template>
+    <div class="empty" x-show="sessions.length===0" style="margin-top:20px">No studies yet.</div>
+  </aside>
+
+  <!-- CENTER: chat thread -->
+  <main class="pane chat">
+    <div class="thread" x-ref="thread">
+      <div class="empty" x-show="!sid">Start a new study, then describe your scenario —
+        e.g. "5 vehicles, immediate-response, 2h on the example network".</div>
+      <template x-for="(m,i) in messages" :key="i">
+        <div class="msg" :class="m.role">
+          <span x-text="m.content"></span>
+          <ul class="qlist" x-show="m.questions && m.questions.length">
+            <template x-for="q in (m.questions||[])" :key="q"><li x-text="q"></li></template>
+          </ul>
+        </div>
+      </template>
+      <div class="msg assistant thinking" x-show="thinking">thinking…</div>
+    </div>
+    <div class="composer">
+      <textarea x-ref="input" x-model="draft" :disabled="!sid||thinking"
+        @keydown.enter.prevent="send()" placeholder="Describe or refine your experiment…"></textarea>
+      <button @click="send()" :disabled="!sid||thinking||!draft.trim()">Send</button>
+    </div>
+  </main>
+
+  <!-- RIGHT: config / rules artifact -->
+  <aside class="pane artifact">
+    <div class="tabs">
+      <button :class="{sel: tab==='config'}" @click="tab='config'">Config</button>
+      <button :class="{sel: tab==='rules'}" @click="tab='rules'">Rules</button>
+    </div>
+
+    <div class="status" :class="status" x-text="statusLabel()"></div>
+    <button class="runbtn" :disabled="status!=='ready'" @click="runExperiment()"
+      x-text="status==='run' ? 'Experiment saved ✓' : 'Run experiment'"></button>
+
+    <!-- config tab -->
+    <div x-show="tab==='config'">
+      <div class="empty" x-show="Object.keys(config).length===0" style="margin-top:10px">
+        No parameters yet.</div>
+      <template x-for="k in sortedKeys()" :key="k">
+        <div class="param">
+          <span class="k" :title="k" x-text="k"></span>
+          <input class="v" :value="fmt(config[k])"
+            @change="editParam(k, $event.target.value)" :disabled="status==='run'" />
+          <span class="lock" :class="{on: locked.includes(k)}" @click="toggleLock(k)"
+            :title="locked.includes(k)?'locked (agent won\'t change)':'lock this param'">⚿</span>
+        </div>
+      </template>
+    </div>
+
+    <!-- rules tab -->
+    <div class="rules" x-show="tab==='rules'">
+      <div class="rule" :class="validation.ok?'ok':'fail'">
+        Validation:
+        <span class="badge" :class="validation.ok?'ok':'fail'" x-text="validation.ok?'PASS':'FAIL'"></span>
+      </div>
+      <div class="rule" x-text="validation.summary || '—'" :class="validation.ok?'ok':'fail'"></div>
+      <div class="rule">
+        Dry-run (gold gate):
+        <span class="badge" :class="status==='ready'||status==='run'?'ok':'fail'"
+          x-text="(status==='ready'||status==='run')?'LOADS IN FLEETPY':'not yet verified'"></span>
+      </div>
+      <div class="legend">
+        The rule layer is the differentiator: every param is checked against FleetPy's
+        live closed-vocabulary schema, and the config is dry-run-loaded in the real
+        simulator before it is called ready. The badge reflects the actual pipeline result.
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script>
+function copilot() {
+  return {
+    scopes: ["IR-only", "Pooling", "Blank"], scope: "IR-only",
+    sessions: [], sid: null, messages: [], draft: "", thinking: false,
+    config: {}, locked: [], status: "designing", validation: {ok:false, summary:""},
+    tab: "config",
+
+    async init() { await this.refreshSessions(); },
+
+    async refreshSessions() {
+      const r = await fetch("/sessions"); this.sessions = (await r.json()).sessions;
+    },
+    shortTime(t) { if(!t) return ""; const d=new Date(t*1000);
+      return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}); },
+
+    async newSession() {
+      const title = this.scope==="Blank" ? "New study" : this.scope+" study";
+      const r = await fetch("/sessions", {method:"POST",
+        headers:{"content-type":"application/json"}, body: JSON.stringify({title})});
+      const d = await r.json();
+      await this.refreshSessions(); await this.openSession(d.session_id);
+      // seed the composer with a scope-appropriate starter prompt
+      if (this.scope==="IR-only") this.draft = "immediate-response, 5 vehicles, 2h on the example network";
+      else if (this.scope==="Pooling") this.draft = "a small ride-pooling study on the example network";
+    },
+
+    async openSession(id) {
+      this.sid = id; const r = await fetch("/sessions/"+id); const d = await r.json();
+      this.applyView(d);
+      this.messages = (d.messages||[]).map(m => ({role:m.role, content:m.content}));
+      this.scrollDown();
+    },
+
+    applyView(d) {
+      this.config = d.config||{}; this.locked = d.locked||[];
+      this.status = d.status||"designing"; this.validation = d.validation||{ok:false,summary:""};
+    },
+
+    async send() {
+      if (!this.sid || this.thinking || !this.draft.trim()) return;
+      const text = this.draft.trim(); this.draft = "";
+      this.messages.push({role:"user", content:text}); this.scrollDown();
+      this.thinking = true;
+      try {
+        const r = await fetch("/sessions/"+this.sid+"/turn", {method:"POST",
+          headers:{"content-type":"application/json"}, body: JSON.stringify({message:text})});
+        await this.consumeSSE(r);
+      } catch(e) {
+        this.messages.push({role:"assistant", content:"(error: "+e+")"});
+      }
+      this.thinking = false; await this.refreshSessions(); this.scrollDown();
+    },
+
+    async consumeSSE(resp) {
+      const reader = resp.body.getReader(); const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const {done, value} = await reader.read(); if (done) break;
+        buf += dec.decode(value, {stream:true});
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) >= 0) {
+          const chunk = buf.slice(0, idx); buf = buf.slice(idx+2);
+          this.handleEvent(chunk);
+        }
+      }
+    },
+    handleEvent(chunk) {
+      let ev="message", data="";
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("event:")) ev = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (ev==="result") {
+        const d = JSON.parse(data);
+        const questions = [...(d.slots||[]).map(s=>s.name), ...(d.clarifications||[]),
+                           ...(d.knowledge_gaps||[])];
+        this.messages.push({role:"assistant", content:d.assistant_message, questions});
+        this.config = d.config||this.config; this.status = d.status||this.status;
+        this.refreshState();
+      } else if (ev==="error") {
+        this.messages.push({role:"assistant", content:"(server error)"});
+      }
+    },
+
+    async refreshState() {
+      const r = await fetch("/sessions/"+this.sid); this.applyView(await r.json());
+    },
+
+    async editParam(k, raw) {
+      let val = raw;
+      if (/^-?\d+$/.test(raw)) val = parseInt(raw);
+      else if (/^-?\d*\.\d+$/.test(raw)) val = parseFloat(raw);
+      const r = await fetch("/sessions/"+this.sid+"/config", {method:"PATCH",
+        headers:{"content-type":"application/json"}, body: JSON.stringify({changes:{[k]:val}})});
+      this.applyView(await r.json());
+    },
+    async toggleLock(k) {
+      const on = !this.locked.includes(k);
+      const r = await fetch("/sessions/"+this.sid+"/lock", {method:"POST",
+        headers:{"content-type":"application/json"}, body: JSON.stringify({param:k, locked:on})});
+      this.applyView(await r.json());
+    },
+    async runExperiment() {
+      const r = await fetch("/sessions/"+this.sid+"/run", {method:"POST"});
+      if (r.ok) { const d = await r.json(); this.status = d.status;
+        this.messages.push({role:"assistant",
+          content:"Config written to studies/ and session saved. "+d.note}); this.scrollDown(); }
+      await this.refreshSessions();
+    },
+
+    sortedKeys() { return Object.keys(this.config).sort(); },
+    fmt(v) { return (typeof v === "object") ? JSON.stringify(v) : String(v); },
+    statusLabel() { return {designing:"Designing — refine then run",
+      ready:"Ready — dry-run passed", run:"Saved / run"}[this.status] || this.status; },
+    scrollDown() { this.$nextTick(()=>{ const t=this.$refs.thread; if(t) t.scrollTop=t.scrollHeight; }); },
+  };
+}
+</script>
+</body>
+</html>
