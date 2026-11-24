@@ -21,10 +21,26 @@ caller's job (``generate.py`` + ``validate.py``), never the provider's.
 from __future__ import annotations
 
 import os
-from typing import Dict, Mapping, Optional
+from typing import Dict, List, Mapping, Optional
 
 from . import _http, _prompting
 from .provider import GenerationCall, MockProvider, Provider
+
+
+def _parse_models_payload(data: Mapping[str, object]) -> List[str]:
+    """Extract model ids from an OpenAI-style ``/models`` payload (``{"data":[{"id":...}]}``)
+    or a bare list. Returns a de-duplicated, sorted list of ids; ``[]`` on anything
+    unexpected (best-effort — the GUI tolerates an empty catalog)."""
+    items = data.get("data") if isinstance(data, Mapping) else data
+    if not isinstance(items, list):
+        return []
+    ids = []
+    for it in items:
+        if isinstance(it, Mapping) and isinstance(it.get("id"), str):
+            ids.append(it["id"])
+        elif isinstance(it, str):
+            ids.append(it)
+    return sorted(set(ids))
 
 
 class OpenAICompatProvider:
@@ -58,6 +74,28 @@ class OpenAICompatProvider:
         """Small, non-secret descriptor for the observability trace (never the token)."""
         return {"provider": "openai-compatible", "model": self.model,
                 "endpoint": f"{self.base_url}{self.chat_path}"}
+
+    def set_model(self, model: str) -> None:
+        """Switch the active model (used by the GUI model picker). Validation is the
+        endpoint's job — a bad name surfaces as a ProviderHTTPError on the next call."""
+        self.model = model
+
+    def list_models(self) -> List[str]:
+        """Best-effort model catalog from the endpoint's ``/v1/models`` (OpenAI shape).
+
+        Derives the models base from the chat path (…/chat/completions -> …/models).
+        Returns ``[]`` if the endpoint doesn't expose it or the call fails — the GUI
+        then falls back to a free-text model field. Never raises.
+        """
+        # chat_path like /litellm/v1/chat/completions -> /litellm/v1/models
+        prefix = self.chat_path.rsplit("/chat/completions", 1)[0]
+        url = f"{self.base_url}{prefix}/models"
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        try:
+            data = _http.get_json(url, headers=headers)
+        except Exception:
+            return []
+        return _parse_models_payload(data)
 
     def generate(
         self,
@@ -134,6 +172,21 @@ class AnthropicProvider:
         """Small, non-secret descriptor for the observability trace (never the key)."""
         return {"provider": "anthropic", "model": self.model,
                 "endpoint": f"{self.base_url}/v1/messages"}
+
+    def set_model(self, model: str) -> None:
+        """Switch the active model (GUI model picker). A bad name surfaces as a
+        ProviderHTTPError on the next call."""
+        self.model = model
+
+    def list_models(self) -> List[str]:
+        """Best-effort model catalog from the Anthropic ``/v1/models`` endpoint.
+        Returns ``[]`` on failure (never raises) so the GUI falls back gracefully."""
+        headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
+        try:
+            data = _http.get_json(f"{self.base_url}/v1/models", headers=headers)
+        except Exception:
+            return []
+        return _parse_models_payload(data)
 
     def generate(
         self,

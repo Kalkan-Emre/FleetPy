@@ -209,6 +209,23 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     def health() -> Dict[str, object]:
         return {"ok": True, "provider": type(prov).__name__}
 
+    @app.get("/models")
+    def models() -> Dict[str, object]:
+        """The provider's model catalog (best-effort) + the currently active model,
+        for the GUI's model picker. Empty ``models`` list -> the GUI shows a
+        free-text model field instead. Never errors on an unreachable catalog."""
+        desc = getattr(prov, "describe", lambda: {})()
+        lister = getattr(prov, "list_models", None)
+        catalog = []
+        if callable(lister):
+            try:
+                catalog = lister()
+            except Exception:
+                catalog = []
+        return {"current": desc.get("model", getattr(prov, "model", "?")),
+                "models": catalog,
+                "can_switch": callable(getattr(prov, "set_model", None))}
+
     @app.get("/schema/params")
     def schema_params() -> Dict[str, object]:
         """The full browsable catalog of all known FleetPy parameters (clean
@@ -257,6 +274,12 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
         text = body.get("message")
         if not isinstance(text, str) or not text.strip():
             raise HTTPException(status_code=422, detail="'message' is required")
+        # optional per-turn model switch from the GUI picker
+        model = body.get("model")
+        if isinstance(model, str) and model.strip():
+            setter = getattr(prov, "set_model", None)
+            if callable(setter):
+                setter(model.strip())
         stream = bool(body.get("stream", True))
         try:
             if not stream:

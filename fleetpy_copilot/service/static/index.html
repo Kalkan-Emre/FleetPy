@@ -67,6 +67,11 @@
   .runbtn { width: 100%; padding: 11px; border: none; border-radius: 9px; font-weight: 700;
            background: var(--good); color: #07271a; cursor: pointer; margin-bottom: 14px; }
   .runbtn:disabled { background: var(--panel2); color: var(--dim); cursor: default; }
+  .modelbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .modelbar label { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .modelsel { flex: 1; padding: 6px 8px; border: 1px solid var(--line); background: var(--panel2);
+           color: var(--text); border-radius: 6px; font: inherit; font-size: 12px; }
+  .modelsel:focus { border-color: var(--accent); outline: none; }
   .param { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; }
   .param:hover { background: var(--panel2); }
   .param .k { color: var(--dim); flex: 0 0 44%; font-size: 12px; white-space: nowrap;
@@ -182,6 +187,14 @@
     </div>
 
     <div class="status" :class="status" x-text="statusLabel()"></div>
+    <div class="modelbar" x-show="canSwitch">
+      <label>Model</label>
+      <select x-model="model" x-show="models.length" class="modelsel">
+        <template x-for="m in models" :key="m"><option :value="m" x-text="m"></option></template>
+      </select>
+      <input x-model="model" x-show="!models.length" class="modelsel"
+        placeholder="model id (e.g. claude-sonnet-4-5)" />
+    </div>
     <div class="artifact-actions">
       <button class="seecfg" @click="openCatalog()">⚙ See all configs</button>
     </div>
@@ -302,8 +315,16 @@ function copilot() {
     config: {}, locked: [], status: "designing", validation: {ok:false, summary:""},
     tab: "config",
     catalog: [], labelMap: {}, catalogOpen: false, catalogQuery: "", catalogSetOnly: false,
+    models: [], model: "", canSwitch: false,
 
-    async init() { await this.refreshSessions(); await this.loadCatalog(); },
+    async init() { await this.refreshSessions(); await this.loadCatalog(); await this.loadModels(); },
+
+    async loadModels() {
+      try {
+        const r = await fetch("/models"); const d = await r.json();
+        this.models = d.models || []; this.model = d.current || ""; this.canSwitch = !!d.can_switch;
+      } catch (e) { this.models = []; }
+    },
 
     async loadCatalog() {
       try {
@@ -349,7 +370,8 @@ function copilot() {
       this.thinking = true;
       try {
         const r = await fetch("/sessions/"+this.sid+"/turn", {method:"POST",
-          headers:{"content-type":"application/json"}, body: JSON.stringify({message:text})});
+          headers:{"content-type":"application/json"},
+          body: JSON.stringify({message:text, model:this.model||undefined})});
         await this.consumeSSE(r);
       } catch(e) {
         this.messages.push({role:"assistant", content:"(error: "+e+")"});

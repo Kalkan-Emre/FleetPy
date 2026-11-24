@@ -200,6 +200,36 @@ def test_hai_does_not_fall_back_to_anthropic_token(monkeypatch):
     assert p.token == ""  # no cross-service fallback
 
 
+# --- model selection (GUI picker support) --------------------------------------
+
+def test_set_model_switches_active_model():
+    p = OpenAICompatProvider(base_url="http://x", model="claude-haiku-4-5", token="t")
+    p.set_model("claude-sonnet-4-5")
+    assert p.model == "claude-sonnet-4-5"
+    assert p.describe()["model"] == "claude-sonnet-4-5"
+
+
+def test_parse_models_payload_openai_shape():
+    from fleetpy_copilot.llm.providers import _parse_models_payload
+    out = _parse_models_payload({"data": [{"id": "b"}, {"id": "a"}, {"id": "a"}]})
+    assert out == ["a", "b"]  # de-duped + sorted
+
+
+def test_parse_models_payload_bare_list_and_garbage():
+    from fleetpy_copilot.llm.providers import _parse_models_payload
+    assert _parse_models_payload({"data": ["m2", "m1"]}) == ["m1", "m2"]
+    assert _parse_models_payload({"nope": 1}) == []
+    assert _parse_models_payload({"data": "notalist"}) == []
+
+
+def test_list_models_returns_empty_on_unreachable(monkeypatch):
+    # a provider pointed at a dead endpoint must return [] (never raise) so the GUI
+    # falls back to a free-text model field
+    p = OpenAICompatProvider(base_url="http://127.0.0.1:1", model="m", token="t",
+                             chat_path="/v1/chat/completions")
+    assert p.list_models() == []
+
+
 def test_factory_unknown_name_fails_loudly():
     with pytest.raises(ValueError) as exc:
         make_provider("gemini")

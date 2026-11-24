@@ -58,3 +58,31 @@ def post_json(
         raise ProviderHTTPError(f"cannot reach {url}: {exc.reason}") from exc
     except TimeoutError as exc:
         raise ProviderHTTPError(f"request to {url} timed out after {timeout}s") from exc
+
+
+def get_json(
+    url: str,
+    *,
+    headers: Optional[Mapping[str, str]] = None,
+    timeout: int = DEFAULT_TIMEOUT_S,
+) -> Dict[str, object]:
+    """GET ``url`` and return the parsed JSON response. Same error contract as
+    :func:`post_json` (raises :class:`ProviderHTTPError` on any failure). Used for
+    the providers' model-catalog endpoint."""
+    req = urllib.request.Request(url, method="GET")
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = ""
+        try:
+            detail = exc.read().decode("utf-8", "replace")
+        except Exception:  # pragma: no cover - best-effort error body
+            pass
+        raise ProviderHTTPError(f"HTTP {exc.code} {exc.reason}: {detail}") from exc
+    except urllib.error.URLError as exc:
+        raise ProviderHTTPError(f"cannot reach {url}: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise ProviderHTTPError(f"request to {url} timed out after {timeout}s") from exc

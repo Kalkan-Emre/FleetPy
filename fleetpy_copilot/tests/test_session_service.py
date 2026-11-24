@@ -179,6 +179,41 @@ def test_route_unknown_session_404(tmp_path, good_config, monkeypatch):
     assert client.get("/sessions/nope").status_code == 404
 
 
+def test_route_models_catalog_and_switch(tmp_path, good_config, monkeypatch):
+    # a provider that supports model switching: /models reports it, and a per-turn
+    # 'model' field flips the active model before the call
+    class _SwitchProvider:
+        def __init__(self, good):
+            self.good = good; self.model = "claude-haiku-4-5"; self.used = []
+        def describe(self): return {"provider": "x", "model": self.model, "endpoint": "e"}
+        def list_models(self): return ["claude-haiku-4-5", "claude-sonnet-4-5"]
+        def set_model(self, m): self.model = m
+        def generate_verbose(self, prompt, *, correction=None, schema_hint=None):
+            from fleetpy_copilot.llm.provider import GenerationCall
+            self.used.append(self.model)
+            return GenerationCall(config=dict(self.good), raw_reply="{}")
+        def generate(self, prompt, *, correction=None, schema_hint=None):
+            return self.generate_verbose(prompt).config
+
+    prov = _SwitchProvider(good_config)
+    client = _client_with_provider(tmp_path, prov, monkeypatch)
+    m = client.get("/models").json()
+    assert m["can_switch"] is True
+    assert "claude-sonnet-4-5" in m["models"] and m["current"] == "claude-haiku-4-5"
+
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    client.post(f"/sessions/{sid}/turn",
+                json={"message": "ir-only", "model": "claude-sonnet-4-5", "stream": False})
+    assert prov.used[-1] == "claude-sonnet-4-5"  # the per-turn model was applied
+
+
+def test_route_models_empty_for_mock(tmp_path, good_config, monkeypatch):
+    # MockProvider has no list_models/set_model -> empty catalog, can_switch False
+    client = _client(tmp_path, [good_config], monkeypatch)
+    m = client.get("/models").json()
+    assert m["models"] == [] and m["can_switch"] is False
+
+
 def test_route_provider_error_surfaces_as_event_not_500(tmp_path, monkeypatch):
     # a provider/proxy HTTP error (e.g. 400 INVALID_MODEL) must become a clean
     # SSE 'event: error', NOT crash the stream into a 500.
