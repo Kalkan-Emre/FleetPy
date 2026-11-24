@@ -46,6 +46,7 @@
   .msg.assistant { background: var(--panel2); border-bottom-left-radius: 3px; }
   .msg.thinking { background: transparent; color: var(--dim); font-style: italic; }
   .qlist { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
+  .errlist { margin: 6px 0 0; padding-left: 18px; color: var(--bad); font-size: 12px; }
   .optrow { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
   .optlabel { color: var(--dim); font-size: 11px; margin-right: 2px; }
   .optchip { font-size: 11px; padding: 3px 9px; border: 1px solid var(--accent);
@@ -175,6 +176,11 @@
           <span x-text="m.content"></span>
           <ul class="qlist" x-show="m.questions && m.questions.length">
             <template x-for="q in (m.questions||[])" :key="q"><li x-text="q"></li></template>
+          </ul>
+          <ul class="errlist" x-show="m.errors && Object.keys(m.errors).length">
+            <template x-for="[k,v] in Object.entries(m.errors||{})" :key="k">
+              <li><b x-text="k"></b>: <span x-text="v"></span></li>
+            </template>
           </ul>
           <!-- clickable on-disk options for file-backed fields (data/ catalog) -->
           <template x-for="ai in (m.askItems||[])" :key="ai.name">
@@ -438,7 +444,8 @@ function copilot() {
         // an Answer turn (question / manual review) is prose only — no question chips
         if (d.outcome === "Answer") questions = [];
         this.messages.push({role:"assistant", content:d.assistant_message, questions,
-                            askItems: d.ask_items || []});
+                            askItems: d.ask_items || [],
+                            errors: d.other_errors || {}});
         this.config = d.config||this.config; this.status = d.status||this.status;
         this.refreshState();
       } else if (ev==="error") {

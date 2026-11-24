@@ -183,3 +183,24 @@ def test_humanized_ask_does_not_repeat_confirmed(good_config):
     asked = {it["name"] for it in r.ask_items}
     assert asked <= {"sim_env"}  # only the genuinely-missing one
     assert not (asked & set(state.confirmed))  # never re-ask a confirmed param
+
+
+def test_invalid_file_backed_value_not_accepted_and_surfaced(good_config):
+    """Regression (logs 2026-11-24): the model returned network_name='NetworkBasic'
+    and demand_name='example' — present but INVALID (no such data/ dir). They must
+    NOT be merged into confirmed, and the user must be told they were rejected."""
+    bad = dict(good_config)
+    bad["network_name"] = "NetworkBasic"   # a type, not a real data/networks/ dir
+    bad["demand_name"] = "example"         # not a real data/demand/ dir (it's example_demand)
+    bad.pop("sim_env")                     # also missing a mandatory -> NeedsInput (as in the real session)
+    provider = MockProvider(responses=[bad], plans=[{"intent": "build", "run_extractor": True}])
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+    r = ctrl.run_turn(state, "ir-only on the example network")
+    assert r.outcome == OUTCOME_NEEDS_INPUT
+    # the invalid values were rejected, not silently accepted into confirmed
+    assert state.confirmed.get("network_name") != "NetworkBasic"
+    assert state.confirmed.get("demand_name") != "example"
+    # and the user is told they were invalid
+    assert "network_name" in r.other_errors and "demand_name" in r.other_errors
+    assert "weren't valid" in r.assistant_message

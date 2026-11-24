@@ -63,6 +63,26 @@ def build_system_prompt(schema_hint: Optional[Mapping[str, object]] = None) -> s
     # Giving it the real closed name-set lets it pick correct names (e.g.
     # op_fleet_composition, start_time/end_time) instead of inventing them.
     all_names = ", ".join(sorted(schema.VALID_PARAM_NAMES))
+    # ground the file-backed fields in the REAL on-disk values so the model picks an
+    # existing network/demand/… instead of inventing one (e.g. network_name="example"
+    # or ="NetworkBasic"). Function-local import avoids an llm->session cycle.
+    data_lines = ""
+    try:
+        from fleetpy_copilot.session import datacatalog
+        cat = datacatalog.catalog()
+        parts = []
+        if cat.get("network_name"):
+            parts.append(f"  network_name (pick one, a directory): {cat['network_name']}")
+        if cat.get("demand_name"):
+            parts.append(f"  demand_name (pick one, a directory): {cat['demand_name']}")
+        if cat.get("vehicle_types"):
+            parts.append(f"  vehicle types for op_fleet_composition: {cat['vehicle_types']}")
+        if parts:
+            data_lines = ("\n\nFile-backed fields — use ONLY these real values found on disk "
+                          "(never invent a name; rq_file depends on the chosen demand+network "
+                          "so omit it unless you know it exists):\n" + "\n".join(parts))
+    except Exception:
+        data_lines = ""
     return (
         f"{_SYSTEM}\n\n"
         f"Module-selecting parameters and their ONLY valid values:\n{enum_lines}\n\n"
@@ -70,6 +90,7 @@ def build_system_prompt(schema_hint: Optional[Mapping[str, object]] = None) -> s
         f"{all_names}\n\n"
         f"Use a name from this list verbatim or omit it; any other name is invalid "
         f"and will be discarded."
+        f"{data_lines}"
     )
 
 

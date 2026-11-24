@@ -251,23 +251,35 @@ class Controller:
             )
 
         if isinstance(outcome, NeedsInput):
-            # merge whatever the candidate did settle (minus the still-missing slots)
+            # params the model got WRONG (present but invalid: bad dir/enum/range/type)
+            # must NOT be merged as if settled, and must be surfaced — otherwise an
+            # invalid network_name/demand_name silently enters confirmed and breaks
+            # downstream (e.g. the conditional rq_file path lookup).
+            errored = set(outcome.other_errors.keys())
+            slot_names = {s.name for s in outcome.slots}
             settled = {k: v for k, v in outcome.candidate.items()
-                       if k not in {s.name for s in outcome.slots}}
+                       if k not in slot_names and k not in errored}
             mutated = self._merge(state, settled)
+            # drop any previously-accepted value for an errored param so a stale bad
+            # value (e.g. network_name="NetworkBasic") does not linger in confirmed
+            for p in errored:
+                state.confirmed.pop(p, None)
             state.summary = _summarize(state)
             state.turn_context = derive_turn_context(
                 state, missing_mandatory=len(outcome.slots))
             # remember the open slots so the NEXT turn's reasoner context has them
             self._last_slots[state.session_id] = list(outcome.slots)
-            # humanized ask: reasoner's chosen 'ask' subset if any, else all slots —
-            # rendered with labels/docs/examples, never re-asking a confirmed param
-            ask_names = (plan.ask if (plan and plan.ask) else
-                         [s.name for s in outcome.slots])
+            # humanized ask: reasoner's chosen 'ask' subset if any, else all slots;
+            # ALWAYS include errored params so the user learns the value was rejected.
+            ask_names = list(plan.ask) if (plan and plan.ask) else [s.name for s in outcome.slots]
+            ask_names += [p for p in errored if p not in ask_names]
             items = ask_mod.humanize_asks(ask_names, state.confirmed)
             if not items:  # reasoner narrowed to nothing still-missing -> fall back to slots
                 items = ask_mod.humanize_asks([s.name for s in outcome.slots], state.confirmed)
             msg = ask_mod.render_ask_text(items) or "I need a bit more detail to continue."
+            if outcome.other_errors:
+                bad = "; ".join(f"{k} ({v})" for k, v in outcome.other_errors.items())
+                msg += f"\n\nAlso, these values weren't valid and need fixing: {bad}"
             return TurnResult(
                 outcome=OUTCOME_NEEDS_INPUT,
                 assistant_message=msg,
