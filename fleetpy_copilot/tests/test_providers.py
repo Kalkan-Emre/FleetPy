@@ -308,3 +308,35 @@ def test_openai_live_roundtrip():
     p = make_provider("openai")
     out = p.generate("Return a JSON object: {\"sim_env\": \"ImmediateDecisionsSimulation\"}")
     assert isinstance(out, dict)
+
+
+# --- role-aware MockProvider (M2.4 reasoner) -----------------------------------
+
+def test_mock_reason_default_is_build():
+    # no plans seeded -> reason() returns a safe build plan (extractor-only behavior)
+    p = MockProvider([{}])
+    plan = p.reason({"user_message": "hi"})
+    assert plan["intent"] == "build" and plan["run_extractor"] is True
+    assert len(p.reason_calls) == 1
+
+
+def test_mock_reason_pops_scripted_plans():
+    p = MockProvider(
+        responses=[{"sim_env": "x"}],
+        plans=[{"intent": "question", "answer": "a"}, {"intent": "build"}],
+    )
+    assert p.reason({})["intent"] == "question"
+    assert p.reason({})["intent"] == "build"
+    assert p.reason({})["intent"] == "build"  # last repeats
+
+
+def test_mock_generate_unaffected_by_plans():
+    p = MockProvider(responses=[{"a": 1}], plans=[{"intent": "build"}])
+    assert p.generate("x") == {"a": 1}
+
+
+def test_real_providers_expose_reason():
+    oc = OpenAICompatProvider(base_url="http://x", model="m", token="t")
+    assert callable(getattr(oc, "reason", None))
+    an = AnthropicProvider(api_key="k", model="m")
+    assert callable(getattr(an, "reason", None))

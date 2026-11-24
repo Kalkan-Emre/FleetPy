@@ -140,6 +140,26 @@ class OpenAICompatProvider:
             raw_reply=text,
         )
 
+    def reason(self, context: Mapping[str, object]) -> Dict[str, object]:
+        """Reasoner role (Agent 1): same model/endpoint, reasoner system prompt;
+        returns the parsed plan dict. A non-JSON reply raises ReplyParseError, which
+        the reasoner layer catches and turns into a safe build plan."""
+        system_prompt = _prompting.build_reasoner_system()
+        user_prompt = _prompting.build_reasoner_prompt(context)
+        body = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        data = _http.post_json(f"{self.base_url}{self.chat_path}", body, headers=headers)
+        text = data["choices"][0]["message"]["content"]
+        return _prompting.parse_reply(text)
+
 
 class AnthropicProvider:
     """A ``Provider`` for Anthropic's Messages API (``/v1/messages``).
@@ -230,6 +250,22 @@ class AnthropicProvider:
             user_prompt=user_prompt,
             raw_reply=text,
         )
+
+    def reason(self, context: Mapping[str, object]) -> Dict[str, object]:
+        """Reasoner role (Agent 1): same model/endpoint, reasoner system prompt."""
+        system_prompt = _prompting.build_reasoner_system()
+        user_prompt = _prompting.build_reasoner_prompt(context)
+        body = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_prompt}],
+        }
+        headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
+        data = _http.post_json(f"{self.base_url}/v1/messages", body, headers=headers)
+        blocks = data.get("content") or []
+        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        return _prompting.parse_reply(text)
 
 
 # --- the one-switch factory ----------------------------------------------------

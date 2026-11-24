@@ -66,20 +66,44 @@ class Provider(Protocol):
 class MockProvider:
     """Deterministic ``Provider`` for tests and offline wiring.
 
-    Seed it with an ordered list of responses; each ``generate`` call pops the
-    next one. This lets a test script a sequence like "bad response, then good
-    response on retry" to exercise the repair loop without any real model. If the
-    list is exhausted, the last response is repeated (so a provider that never
-    fixes its output drives the loop to its retry budget deterministically).
+    Seed it with an ordered list of ``responses`` (extractor configs); each
+    ``generate`` call pops the next one. This lets a test script a sequence like
+    "bad response, then good response on retry" to exercise the repair loop without
+    any real model. If the list is exhausted, the last response is repeated.
+
+    **Role-aware (M2.4):** optionally seed ``plans`` (reasoner plan dicts); each
+    ``reason`` call pops the next one. When ``plans`` is not given, ``reason`` is a
+    no-op that returns a safe ``build`` plan, so the two-agent controller degrades to
+    extractor-only — i.e. every pre-M2.4 test that seeded only ``responses`` keeps
+    its exact behavior.
     """
 
-    def __init__(self, responses: Optional[List[Mapping[str, object]]] = None):
+    def __init__(
+        self,
+        responses: Optional[List[Mapping[str, object]]] = None,
+        *,
+        plans: Optional[List[Mapping[str, object]]] = None,
+    ):
         self._responses: List[Mapping[str, object]] = list(responses or [{}])
-        self.calls: List[Dict[str, object]] = []  # recorded (prompt, correction) per call
+        self._plans: Optional[List[Mapping[str, object]]] = (
+            list(plans) if plans is not None else None
+        )
+        self.calls: List[Dict[str, object]] = []  # recorded (prompt, correction) per generate
+        self.reason_calls: List[Dict[str, object]] = []  # recorded reasoner contexts
 
     def describe(self) -> Dict[str, object]:
         """Small descriptor for the observability trace."""
         return {"provider": "mock", "model": "mock", "endpoint": "(offline)"}
+
+    def reason(self, context: Mapping[str, object]) -> Dict[str, object]:
+        """Reasoner role. Pops the next scripted plan (last repeats) if ``plans`` was
+        seeded; otherwise returns a safe ``build`` plan so the controller behaves as
+        extractor-only. Records each context for assertions."""
+        self.reason_calls.append(dict(context))
+        if self._plans is None:
+            return {"intent": "build", "run_extractor": True, "notes": "mock default"}
+        idx = min(len(self.reason_calls) - 1, len(self._plans) - 1)
+        return dict(self._plans[idx])
 
     def generate(
         self,
