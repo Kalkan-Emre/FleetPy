@@ -317,8 +317,17 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
         changes = body.get("changes")
         if not isinstance(changes, dict) or not changes:
             raise HTTPException(status_code=422, detail="'changes' object is required")
+        # a manual edit can trigger a reasoner reaction unless the client opts out
+        react = bool(body.get("react", True))
         try:
-            return svc.edit_config(session_id, changes)
+            view = svc.edit_config(session_id, changes)
+            if react:
+                try:
+                    view["review"] = svc.review_manual_edit(session_id, changes)
+                except ProviderHTTPError as exc:
+                    view["review"] = {"outcome": "Answer",
+                                      "assistant_message": f"(LLM provider error: {exc})"}
+            return view
         except KeyError:
             raise HTTPException(status_code=404, detail="session not found")
 

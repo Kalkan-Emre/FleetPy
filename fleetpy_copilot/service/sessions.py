@@ -44,6 +44,9 @@ def turn_result_json(r: TurnResult) -> Dict[str, object]:
         "mutated": list(r.mutated),
         "clarifications": list(r.clarifications),
         "knowledge_gaps": list(r.knowledge_gaps),
+        "ask_items": list(r.ask_items),
+        "intent": r.intent,
+        "defaults_applied": list(r.defaults_applied),
         "attempts": r.attempts,
         "status": r.status,
     }
@@ -102,12 +105,19 @@ class SessionService:
 
     # ---- a conversational turn -------------------------------------------------
 
+    def _recent_messages(self, session_id: str, limit: int = 8) -> List[Dict[str, str]]:
+        """The last few transcript messages (role+content) for the reasoner context.
+        A summary for the reasoner — NOT sent to the extractor / the model as chat."""
+        msgs = self.store.load_messages(session_id)[-limit:]
+        return [{"role": m.role, "content": m.content} for m in msgs]
+
     def run_turn(self, session_id: str, user_text: str) -> Dict[str, object]:
         state = self.store.load_state(session_id)
         if state is None:
             raise KeyError(session_id)
         self.store.append_message(session_id, state.turn + 1, "user", user_text)
-        result = self.controller.run_turn(state, user_text)
+        recent = self._recent_messages(session_id)
+        result = self.controller.run_turn(state, user_text, recent_messages=recent)
         # persist everything this turn produced
         self.store.append_message(session_id, state.turn, "assistant", result.assistant_message)
         # the turn's agent mutations go to the provenance ledger; the authoritative
@@ -130,7 +140,27 @@ class SessionService:
         if not v.ok and state.status == STATUS_READY:
             state.status = "designing"
         self.store.save_state(state)
-        return state_json(state)
+        view = state_json(state)
+        view["edited"] = [r.param for r in records]
+        return view
+
+    def review_manual_edit(self, session_id: str, changes: Mapping[str, object]) -> Dict[str, object]:
+        """A manual GUI edit auto-triggers a reasoner-only ``manual_review`` turn so
+        the copilot reacts ('you set X; now only Y is missing' / a conflict note) as a
+        new assistant message. No extractor call. Returns the turn result; the caller
+        has already applied+persisted the edit via :meth:`edit_config`."""
+        state = self.store.load_state(session_id)
+        if state is None:
+            raise KeyError(session_id)
+        changed = ", ".join(f"{k}={v}" for k, v in changes.items())
+        synthetic = f"(manual edit: {changed})"
+        recent = self._recent_messages(session_id)
+        result = self.controller.run_turn(
+            state, synthetic, recent_messages=recent, manual_review=True)
+        self.store.append_message(session_id, state.turn, "assistant", result.assistant_message)
+        self.store.append_mutations(session_id, self.controller.last_records)
+        self.store.save_state(state)
+        return turn_result_json(result)
 
     def set_lock(self, session_id: str, param: str, locked: bool) -> Dict[str, object]:
         state = self.store.load_state(session_id)

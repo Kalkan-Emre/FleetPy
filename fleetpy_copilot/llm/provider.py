@@ -101,6 +101,11 @@ class MockProvider:
         extractor-only. Records each context for assertions."""
         self.reason_calls.append(dict(context))
         if self._plans is None:
+            # extractor-only default, EXCEPT a manual-edit review which must not
+            # invoke the extractor (nothing new to parse) — react only.
+            if context.get("manual_review"):
+                return {"intent": "manual_review", "run_extractor": False,
+                        "answer": "Noted your manual change.", "notes": "mock manual review"}
             return {"intent": "build", "run_extractor": True, "notes": "mock default"}
         idx = min(len(self.reason_calls) - 1, len(self._plans) - 1)
         return dict(self._plans[idx])

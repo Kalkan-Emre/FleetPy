@@ -247,3 +247,15 @@ def test_route_schema_params_catalog(tmp_path, good_config, monkeypatch):
     # module params carry their enum for the dropdown
     opm = next(p for p in body["params"] if p["name"] == "op_module")
     assert opm["is_module"] and opm["valid_values"]
+
+
+def test_edit_config_triggers_manual_review_reaction(tmp_path, good_config, monkeypatch):
+    # a PATCH /config auto-triggers a reasoner manual_review reaction message
+    client = _client(tmp_path, [good_config], monkeypatch)
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    r = client.patch(f"/sessions/{sid}/config", json={"changes": {"end_time": 3600}})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["config"]["end_time"] == 3600
+    assert "review" in body
+    assert body["review"]["outcome"] == "Answer"  # reacted, not a slot dump
