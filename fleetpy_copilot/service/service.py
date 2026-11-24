@@ -259,7 +259,8 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     studies_dir = os.environ.get("COPILOT_STUDIES_DIR",
                                  os.path.join(os.path.dirname(tdir.rstrip("/")) or ".", "studies"))
     svc = SessionService(prov, db_path=db_path, studies_dir=studies_dir,
-                         do_dry_run=os.environ.get("COPILOT_DRYRUN", "1") != "0")
+                         do_dry_run=os.environ.get("COPILOT_DRYRUN", "1") != "0",
+                         trace_dir=tdir)
     app.state.session_service = svc
 
     @app.post("/sessions")

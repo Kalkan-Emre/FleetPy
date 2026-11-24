@@ -15,6 +15,7 @@ produces the turn result it streams.
 from __future__ import annotations
 
 import os
+import sys
 import uuid
 from typing import Dict, List, Mapping, Optional
 
@@ -27,6 +28,9 @@ from fleetpy_copilot.session.state import (
 )
 from fleetpy_copilot.session.store import SessionStore
 from fleetpy_copilot.session.controller import Controller, TurnResult
+from fleetpy_copilot.pipeline.trace import (
+    CollectingTracer, CompositeTracer, ConsoleTracer, JsonFileTracer,
+)
 
 
 def _slot_json(slot) -> Dict[str, object]:
@@ -76,10 +80,21 @@ class SessionService:
     """Stateful layer above the stateless inner engine. One per running service."""
 
     def __init__(self, provider: Provider, *, db_path: str, studies_dir: str,
-                 do_dry_run: bool = True):
+                 do_dry_run: bool = True, trace_dir: Optional[str] = None):
         self.store = SessionStore(db_path)
         self.controller = Controller(provider, do_dry_run=do_dry_run)
         self.studies_dir = studies_dir
+        self.trace_dir = trace_dir
+
+    def _tracer(self, session_id: str, label: str):
+        """A live per-turn tracer: colorful step trace to stderr (so the operator
+        watches the two-agent flow in the terminal) + a collector + an optional
+        per-turn JSON file. Mirrors ``handle_generate``'s tracer for ``/generate``."""
+        tracers = [ConsoleTracer(stream=sys.stderr), CollectingTracer()]
+        if self.trace_dir is not None:
+            rid = f"{session_id[:8]}-{label}-{uuid.uuid4().hex[:4]}"
+            tracers.append(JsonFileTracer(self.trace_dir, request_id=rid))
+        return CompositeTracer(tracers)
 
     # ---- CRUD ------------------------------------------------------------------
 
@@ -120,7 +135,13 @@ class SessionService:
             raise KeyError(session_id)
         self.store.append_message(session_id, state.turn + 1, "user", user_text)
         recent = self._recent_messages(session_id)
-        result = self.controller.run_turn(state, user_text, recent_messages=recent)
+        tracer = self._tracer(session_id, "turn")
+        print("", file=sys.stderr)
+        print(f"── session {session_id[:8]} · turn {state.turn + 1} · {user_text!r}",
+              file=sys.stderr, flush=True)
+        with tracer.span("session_turn"):
+            result = self.controller.run_turn(
+                state, user_text, recent_messages=recent, tracer=tracer)
         # persist everything this turn produced
         self.store.append_message(session_id, state.turn, "assistant", result.assistant_message)
         # the turn's agent mutations go to the provenance ledger; the authoritative
@@ -158,8 +179,13 @@ class SessionService:
         changed = ", ".join(f"{k}={v}" for k, v in changes.items())
         synthetic = f"(manual edit: {changed})"
         recent = self._recent_messages(session_id)
-        result = self.controller.run_turn(
-            state, synthetic, recent_messages=recent, manual_review=True)
+        tracer = self._tracer(session_id, "review")
+        print("", file=sys.stderr)
+        print(f"── session {session_id[:8]} · manual edit · {changed}",
+              file=sys.stderr, flush=True)
+        with tracer.span("manual_review"):
+            result = self.controller.run_turn(
+                state, synthetic, recent_messages=recent, manual_review=True, tracer=tracer)
         self.store.append_message(session_id, state.turn, "assistant", result.assistant_message)
         self.store.append_mutations(session_id, self.controller.last_records)
         self.store.save_state(state)

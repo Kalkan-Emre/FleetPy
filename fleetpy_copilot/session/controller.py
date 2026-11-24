@@ -163,11 +163,16 @@ class Controller:
             recs = apply_mutation(state, proposed, source="agent_default")
             self.last_records += recs
             defaults_applied = [r.param for r in recs]
+        if defaults_applied:
+            tracer.emit("defaults", message=f"auto-filled {len(defaults_applied)}: "
+                        + ", ".join(f"{p}={proposed[p]}" for p in defaults_applied),
+                        params=defaults_applied)
 
         # --- a pure question / smalltalk: answer, don't extract --------------
         if plan.intent in (reasoner_mod.INTENT_QUESTION, reasoner_mod.INTENT_SMALLTALK) \
                 and not plan.run_extractor:
             state.summary = _summarize(state)
+            tracer.emit("answer", message=f"answered ({plan.intent}), extractor skipped")
             return TurnResult(
                 outcome=OUTCOME_ANSWER,
                 assistant_message=plan.answer or "Happy to help — what would you like to know?",
@@ -180,6 +185,7 @@ class Controller:
         # --- a manual-edit review: react, don't extract ----------------------
         if plan.intent == reasoner_mod.INTENT_MANUAL_REVIEW and not plan.run_extractor:
             state.summary = _summarize(state)
+            tracer.emit("answer", message="manual-edit reaction, extractor skipped")
             return TurnResult(
                 outcome=OUTCOME_ANSWER,
                 assistant_message=plan.answer or "Got it — I've noted your change.",
@@ -201,9 +207,13 @@ class Controller:
                 do_dry_run=self.do_dry_run,
                 tracer=tracer,
             )
-        result = self._classify(state, outcome, plan=plan)
+        result = self._classify(state, outcome, plan=plan, tracer=tracer)
         result.intent = plan.intent
         result.defaults_applied = defaults_applied
+        tracer.emit("classify",
+                    message=f"{result.outcome} · {len(result.config)} param(s) confirmed"
+                    + (f" · ask {len(result.ask_items)}" if result.ask_items else "")
+                    + (f" · status {result.status}"))
         # if the reasoner also gave an answer (e.g. a build turn that also explained),
         # prepend it to the assistant message
         if plan.answer and plan.intent == reasoner_mod.INTENT_QUESTION:
@@ -212,7 +222,7 @@ class Controller:
 
     # ---- outcome classification ------------------------------------------------
 
-    def _classify(self, state: SessionState, outcome, *, plan=None) -> TurnResult:
+    def _classify(self, state: SessionState, outcome, *, plan=None, tracer: Tracer = NULL_TRACER) -> TurnResult:
         if isinstance(outcome, GeneratedConfig):
             mutated = self._merge(state, outcome.config)
             # change-awareness: a churning param should prompt a clarification rather

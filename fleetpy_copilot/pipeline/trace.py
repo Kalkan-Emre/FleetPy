@@ -172,6 +172,11 @@ class ConsoleTracer(_BaseTracer):
         "dry_run": ("▶", "green"),
         "provider_error": ("✗", "red"),
         "outcome": ("■", "bold"),
+        # two-agent session loop (M2.4)
+        "reason": ("🧠", "magenta"),
+        "defaults": ("⚙", "cyan"),
+        "answer": ("💬", "green"),
+        "classify": ("▸", "dim"),
     }
 
     _OUTCOME_COLOR = {
@@ -359,6 +364,8 @@ _ANSI = {
     "green": "\033[32m",
     "yellow": "\033[33m",
     "cyan": "\033[36m",
+    "magenta": "\033[35m",
+    "blue": "\033[34m",
 }
 
 
