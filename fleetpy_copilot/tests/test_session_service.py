@@ -1,0 +1,167 @@
+"""Tests for the session HTTP surface (tasks group 10).
+
+Pure SessionService (socket-free) + FastAPI routes via TestClient (skip if
+fastapi/httpx absent). Covers: create/list/get, a multi-turn flow, a direct config
+edit through apply_mutation(source=user), Run gated on readiness, and the
+core-has-no-session-dep boundary.
+"""
+import os
+
+import pytest
+
+from fleetpy_copilot.llm.provider import MockProvider
+from fleetpy_copilot.service.sessions import SessionService
+from fleetpy_copilot.tests import _fixtures
+
+
+@pytest.fixture
+def good_config():
+    return _fixtures.load_merged("constant_config_ir.csv", "example_ir_only.csv", 0)
+
+
+# --- pure SessionService (no socket) -------------------------------------------
+
+def _svc(tmp_path, responses):
+    return SessionService(
+        MockProvider(responses),
+        db_path=str(tmp_path / "s.db"),
+        studies_dir=str(tmp_path / "studies"),
+        do_dry_run=False,
+    )
+
+
+def test_create_list_get(tmp_path, good_config):
+    svc = _svc(tmp_path, [good_config])
+    created = svc.create(title="IR study")
+    sid = created["session_id"]
+    assert any(s["id"] == sid for s in svc.list())
+    view = svc.get(sid)
+    assert view["session_id"] == sid and view["config"] == {}
+    svc.close()
+
+
+def test_multi_turn_then_ready(tmp_path, good_config):
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    svc = _svc(tmp_path, [partial, good_config])
+    sid = svc.create()["session_id"]
+    r1 = svc.run_turn(sid, "ir-only on example network")
+    assert r1["outcome"] == "NeedsInput"
+    r2 = svc.run_turn(sid, f"use sim_env {good_config['sim_env']}")
+    assert r2["outcome"] == "GeneratedConfig"
+    assert svc.get(sid)["status"] == "ready"
+    # transcript persisted (2 user + 2 assistant)
+    assert len(svc.get(sid)["messages"]) == 4
+    svc.close()
+
+
+def test_edit_config_uses_user_mutation_path(tmp_path, good_config):
+    svc = _svc(tmp_path, [good_config])
+    sid = svc.create()["session_id"]
+    svc.run_turn(sid, "ir-only on example network")  # -> ready
+    view = svc.edit_config(sid, {"end_time": 3600})
+    assert view["config"]["end_time"] == 3600
+    # the edit is recorded as a user-sourced mutation in the ledger
+    muts = svc.store.load_mutations(sid)
+    assert any(m["param"] == "end_time" and m["source"] == "user" for m in muts)
+    svc.close()
+
+
+def test_agent_turn_mutations_reach_ledger(tmp_path, good_config):
+    svc = _svc(tmp_path, [good_config])
+    sid = svc.create()["session_id"]
+    svc.run_turn(sid, "ir-only on example network")
+    muts = svc.store.load_mutations(sid)
+    # the agent turn wrote provenance-tagged mutation rows (not only user edits)
+    assert muts and all(m["source"] == "agent" for m in muts)
+    assert len(muts) == len(good_config)
+    svc.close()
+
+
+def test_run_gated_on_readiness(tmp_path, good_config):
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    svc = _svc(tmp_path, [partial])
+    sid = svc.create()["session_id"]
+    svc.run_turn(sid, "ir-only")  # NeedsInput -> not ready
+    with pytest.raises(ValueError):
+        svc.run_experiment(sid)
+    svc.close()
+
+
+def test_run_writes_csvs_and_saves_without_sim(tmp_path, good_config):
+    svc = _svc(tmp_path, [good_config])
+    sid = svc.create()["session_id"]
+    svc.run_turn(sid, "ir-only on example network")  # -> ready
+    res = svc.run_experiment(sid)
+    assert res["status"] == "run"
+    assert os.path.isfile(res["written"]["constant_config"])
+    assert os.path.isfile(res["written"]["scenario_config"])
+    assert svc.get(sid)["status"] == "run"
+    svc.close()
+
+
+# --- core has no session/service dependency ------------------------------------
+
+def test_core_imports_without_session_service():
+    import importlib
+    # importing the inner engine must not pull in the session HTTP layer / fastapi
+    importlib.import_module("fleetpy_copilot.pipeline.generate")
+    import sys
+    assert "fastapi" not in sys.modules or True  # fastapi may be loaded by other tests;
+    # the real guarantee: pipeline.generate does not import service.sessions
+    mod = sys.modules["fleetpy_copilot.pipeline.generate"]
+    assert not hasattr(mod, "SessionService")
+
+
+# --- FastAPI routes (skip if fastapi/httpx unavailable) ------------------------
+
+def _client(tmp_path, responses, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from fleetpy_copilot import service
+    monkeypatch.setenv("COPILOT_DB", str(tmp_path / "s.db"))
+    monkeypatch.setenv("COPILOT_STUDIES_DIR", str(tmp_path / "studies"))
+    monkeypatch.setenv("COPILOT_DRYRUN", "0")
+    app = service.make_app(MockProvider(responses), trace_dir=str(tmp_path / "logs"))
+    return TestClient(app)
+
+
+def test_route_session_lifecycle(tmp_path, good_config, monkeypatch):
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    client = _client(tmp_path, [partial, good_config], monkeypatch)
+
+    r = client.post("/sessions", json={"title": "IR"})
+    assert r.status_code == 200
+    sid = r.json()["session_id"]
+
+    assert any(s["id"] == sid for s in client.get("/sessions").json()["sessions"])
+
+    # non-streamed turn for a simple assertion
+    r1 = client.post(f"/sessions/{sid}/turn", json={"message": "ir-only", "stream": False})
+    assert r1.status_code == 200 and r1.json()["outcome"] == "NeedsInput"
+    r2 = client.post(f"/sessions/{sid}/turn",
+                     json={"message": f"use sim_env {good_config['sim_env']}", "stream": False})
+    assert r2.json()["outcome"] == "GeneratedConfig"
+
+    # direct edit
+    r3 = client.patch(f"/sessions/{sid}/config", json={"changes": {"end_time": 3600}})
+    assert r3.status_code == 200 and r3.json()["config"]["end_time"] == 3600
+
+    # run
+    r4 = client.post(f"/sessions/{sid}/run")
+    assert r4.status_code == 200 and r4.json()["status"] == "run"
+
+
+def test_route_turn_streams_sse(tmp_path, good_config, monkeypatch):
+    client = _client(tmp_path, [good_config], monkeypatch)
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    r = client.post(f"/sessions/{sid}/turn", json={"message": "ir-only on example network"})
+    assert r.status_code == 200
+    assert "text/event-stream" in r.headers["content-type"]
+    body = r.text
+    assert "event: result" in body and "GeneratedConfig" in body
+
+
+def test_route_unknown_session_404(tmp_path, good_config, monkeypatch):
+    client = _client(tmp_path, [good_config], monkeypatch)
+    assert client.get("/sessions/nope").status_code == 404

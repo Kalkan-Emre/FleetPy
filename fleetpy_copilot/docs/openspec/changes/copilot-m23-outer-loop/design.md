@@ -173,6 +173,7 @@ double-ask the same param in one turn.
   `fleetpy_copilot/requirements.txt`. Reconcile (create the file, or correct the config/docs) when
   touching manifests. Leaning: correct the docs/config to the single `requirements.txt` already in
   use.
-- **SSE vs. plain JSON for v1 turns** — SSE is the target; if it complicates the first GUI cut, a
-  non-streamed `POST …/turn` returning the full result is an acceptable interim (the controller is
-  identical either way).
+- **SSE transport** — RESOLVED: used Starlette's built-in ``StreamingResponse`` (ships with
+  fastapi) rather than adding ``sse-starlette``. No new dependency, so the env-agnostic story
+  needs no manifest change; adequate for one-way SSE on a local tool. The turn route supports both
+  streamed (default) and non-streamed (`stream:false`) responses.

@@ -58,16 +58,16 @@
 
 ## 9. service — /sessions* routes + SSE (additive)
 
-- [ ] 9.1 Add `sse-starlette` import-guarded in `service/service.py` (like the FastAPI guard); declare the dep in `requirements.txt` + `environment.yml` pip: block + `fleetpy_copilot/requirements.txt` (reconcile the missing `requirements-test.txt` reference) (ref: design Open Question)
-- [ ] 9.2 Add routes `POST /sessions`, `GET /sessions`, `GET /sessions/{id}`, `POST /sessions/{id}/turn` (SSE), `PATCH /sessions/{id}/config`, `POST /sessions/{id}/run`; keep `POST /generate` + `GET /health` intact (depends on 5.x, 3.x) (ref: "Streamed turns update chat and artifact", "Direct inline config editing…", "One-click Run…")
-- [ ] 9.3 v1 Run: serialize CSVs via `core.serialize.write_config_pair` into `studies/`, set status `run`, persist; do NOT launch a sim (ref: "One-click Run writes the config and saves the session (v1)")
+- [x] 9.1 SSE via Starlette's built-in `StreamingResponse` (no new dependency — `sse-starlette` dropped; keeps env-agnostic story simple). No manifest change needed.
+- [x] 9.2 Add routes `POST /sessions`, `GET /sessions`, `GET /sessions/{id}`, `POST /sessions/{id}/turn` (SSE), `PATCH /sessions/{id}/config`, `POST /sessions/{id}/lock`, `POST /sessions/{id}/run`; keep `POST /generate` + `GET /health` intact (depends on 5.x, 3.x) (ref: "Streamed turns update chat and artifact", "Direct inline config editing…", "One-click Run…")
+- [x] 9.3 v1 Run: serialize CSVs via `core.serialize.write_config_pair` into `studies/`, set status `run`, persist; do NOT launch a sim (ref: "One-click Run writes the config and saves the session (v1)")
 
 ## 10. tests — service
 
-- [ ] 10.1 Integration: `/sessions*` via `httpx.AsyncClient` + `ASGITransport` + MockProvider; cumulative "through step N" turn flow; PATCH edit goes through `apply_mutation(source=user)` and re-validates (ref: "Inline edit updates server state")
-- [ ] 10.2 Unit: core imports without `sse-starlette` installed (confined dependency) (ref: "Core has no UI dependency")
-- [ ] 10.3 Unit: Run gated on readiness; Run writes CSVs + saves, no sim launched
-- [ ] 10.4 Suite green (commit gate)
+- [x] 10.1 Integration: `/sessions*` via FastAPI TestClient + MockProvider; multi-turn flow; PATCH edit goes through `apply_mutation(source=user)` and re-validates; agent-turn mutations reach the ledger (ref: "Inline edit updates server state")
+- [x] 10.2 Unit: core (`pipeline.generate`) does not import the session HTTP layer (confined dependency) (ref: "Core has no UI dependency")
+- [x] 10.3 Unit: Run gated on readiness; Run writes CSVs + saves, no sim launched; SSE stream emits event: result
+- [x] 10.4 Suite green (commit gate)
 
 ## 11. service/static — the 3-pane chat GUI
 

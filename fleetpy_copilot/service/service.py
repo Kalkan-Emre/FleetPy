@@ -189,6 +189,8 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     """Build the FastAPI app. Imports FastAPI lazily so the core stays importable
     without it. ``provider`` defaults to the ``$COPILOT_PROVIDER`` selection."""
     from fastapi import Body, FastAPI, HTTPException
+    from fastapi.responses import StreamingResponse
+    from fastapi.staticfiles import StaticFiles
 
     prov = provider if provider is not None else make_provider()
     tdir = trace_dir if trace_dir is not None else os.environ.get("COPILOT_TRACE_DIR", "./logs")
@@ -205,6 +207,93 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
             return handle_generate(req.model_dump(), prov, trace_dir=tdir)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
+
+    # --- session routes (the conversational outer loop) -----------------------
+    # Lazy import so the core / plain /generate path never needs the session layer.
+    from .sessions import SessionService
+
+    db_path = os.environ.get("COPILOT_DB", os.path.join(tdir, "sessions.db"))
+    studies_dir = os.environ.get("COPILOT_STUDIES_DIR",
+                                 os.path.join(os.path.dirname(tdir.rstrip("/")) or ".", "studies"))
+    svc = SessionService(prov, db_path=db_path, studies_dir=studies_dir,
+                         do_dry_run=os.environ.get("COPILOT_DRYRUN", "1") != "0")
+    app.state.session_service = svc
+
+    @app.post("/sessions")
+    def create_session(body: Dict[str, object] = Body(default={})) -> Dict[str, object]:
+        title = str(body.get("title") or "Untitled study")
+        return svc.create(title=title)
+
+    @app.get("/sessions")
+    def list_sessions() -> Dict[str, object]:
+        return {"sessions": svc.list()}
+
+    @app.get("/sessions/{session_id}")
+    def get_session(session_id: str) -> Dict[str, object]:
+        view = svc.get(session_id)
+        if view is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        return view
+
+    @app.post("/sessions/{session_id}/turn")
+    def session_turn(session_id: str, body: Dict[str, object] = Body(...)):
+        text = body.get("message")
+        if not isinstance(text, str) or not text.strip():
+            raise HTTPException(status_code=422, detail="'message' is required")
+        stream = bool(body.get("stream", True))
+        try:
+            if not stream:
+                return svc.run_turn(session_id, text)
+            # SSE via Starlette's built-in StreamingResponse (no extra dependency):
+            # a short "thinking" event, then the final result as event: result.
+            def _events():
+                yield "event: thinking\ndata: {}\n\n"
+                try:
+                    result = svc.run_turn(session_id, text)
+                except KeyError:
+                    yield 'event: error\ndata: {"detail": "session not found"}\n\n'
+                    return
+                yield "event: result\ndata: " + json.dumps(result) + "\n\n"
+            return StreamingResponse(
+                _events(), media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="session not found")
+
+    @app.patch("/sessions/{session_id}/config")
+    def edit_config(session_id: str, body: Dict[str, object] = Body(...)) -> Dict[str, object]:
+        changes = body.get("changes")
+        if not isinstance(changes, dict) or not changes:
+            raise HTTPException(status_code=422, detail="'changes' object is required")
+        try:
+            return svc.edit_config(session_id, changes)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="session not found")
+
+    @app.post("/sessions/{session_id}/lock")
+    def set_lock(session_id: str, body: Dict[str, object] = Body(...)) -> Dict[str, object]:
+        param = body.get("param")
+        if not isinstance(param, str):
+            raise HTTPException(status_code=422, detail="'param' is required")
+        try:
+            return svc.set_lock(session_id, param, bool(body.get("locked", True)))
+        except KeyError:
+            raise HTTPException(status_code=404, detail="session not found")
+
+    @app.post("/sessions/{session_id}/run")
+    def run_experiment(session_id: str) -> Dict[str, object]:
+        try:
+            return svc.run_experiment(session_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="session not found")
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    # --- static GUI (served last so API routes take precedence) ---------------
+    static_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+    if os.path.isdir(static_dir):
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
     return app
 

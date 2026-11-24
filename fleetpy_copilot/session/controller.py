@@ -100,6 +100,8 @@ class Controller:
         self.max_repairs = max_repairs
         # the accumulated free-text intent per session (Option A re-parse input)
         self._intent: Dict[str, str] = {}
+        # MutationRecords produced by the most recent run_turn (for the ledger)
+        self.last_records: list = []
 
     def set_intent(self, session_id: str, intent: str) -> None:
         """Restore the running intent (e.g. after reload from the transcript)."""
@@ -119,6 +121,7 @@ class Controller:
         """
         state.turn += 1
         sid = state.session_id
+        self.last_records = []
         self._intent[sid] = _accumulate_intent(self._intent.get(sid, ""), user_text)
         prompt = self._intent[sid]
 
@@ -223,7 +226,9 @@ class Controller:
 
     def _merge(self, state: SessionState, config: Mapping[str, object]) -> List[str]:
         """Merge an agent-produced config into confirmed via the single mutation
-        path, then flip any change-requests it satisfied. Returns changed params."""
+        path, then flip any change-requests it satisfied. Records are stashed on
+        ``self.last_records`` so the service can persist them to the ledger."""
         records = apply_mutation(state, dict(config), source="agent")
+        self.last_records = records
         mark_satisfied_requests(state)
         return [r.param for r in records]
