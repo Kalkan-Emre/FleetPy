@@ -384,7 +384,9 @@ function copilot() {
         this.config = d.config||this.config; this.status = d.status||this.status;
         this.refreshState();
       } else if (ev==="error") {
-        this.messages.push({role:"assistant", content:"(server error)"});
+        let detail = "(server error)";
+        try { detail = JSON.parse(data).detail || detail; } catch (e) {}
+        this.messages.push({role:"assistant", content:"⚠ " + detail});
       }
     },
 

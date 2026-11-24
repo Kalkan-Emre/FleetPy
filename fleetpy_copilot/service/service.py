@@ -34,6 +34,7 @@ from fleetpy_copilot.pipeline.generate import (
 from fleetpy_copilot.llm.provider import Provider
 from fleetpy_copilot.llm.providers import make_provider, make_server_provider
 from fleetpy_copilot.llm._env import load_dotenv
+from fleetpy_copilot.llm._http import ProviderHTTPError
 from fleetpy_copilot.pipeline.trace import (
     CollectingTracer,
     CompositeTracer,
@@ -259,7 +260,11 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
         stream = bool(body.get("stream", True))
         try:
             if not stream:
-                return svc.run_turn(session_id, text)
+                try:
+                    return svc.run_turn(session_id, text)
+                except ProviderHTTPError as exc:
+                    # the LLM proxy/endpoint rejected the call (bad model, auth, etc.)
+                    raise HTTPException(status_code=502, detail=f"LLM provider error: {exc}")
             # SSE via Starlette's built-in StreamingResponse (no extra dependency):
             # a short "thinking" event, then the final result as event: result.
             def _events():
@@ -268,6 +273,13 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
                     result = svc.run_turn(session_id, text)
                 except KeyError:
                     yield 'event: error\ndata: {"detail": "session not found"}\n\n'
+                    return
+                except ProviderHTTPError as exc:
+                    # a provider/transport failure (e.g. HTTP 400 INVALID_MODEL, 401)
+                    # must surface as a clean error event the GUI renders, NOT crash
+                    # the stream into an ASGI 500.
+                    detail = json.dumps({"detail": f"LLM provider error: {exc}"})
+                    yield "event: error\ndata: " + detail + "\n\n"
                     return
                 yield "event: result\ndata: " + json.dumps(result) + "\n\n"
             return StreamingResponse(

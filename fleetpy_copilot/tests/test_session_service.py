@@ -126,6 +126,18 @@ def _client(tmp_path, responses, monkeypatch):
     return TestClient(app)
 
 
+def _client_with_provider(tmp_path, provider, monkeypatch):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from fleetpy_copilot import service
+    monkeypatch.setenv("COPILOT_DB", str(tmp_path / "s.db"))
+    monkeypatch.setenv("COPILOT_STUDIES_DIR", str(tmp_path / "studies"))
+    monkeypatch.setenv("COPILOT_DRYRUN", "0")
+    app = service.make_app(provider, trace_dir=str(tmp_path / "logs"))
+    return TestClient(app)
+
+
 def test_route_session_lifecycle(tmp_path, good_config, monkeypatch):
     partial = {k: v for k, v in good_config.items() if k != "sim_env"}
     client = _client(tmp_path, [partial, good_config], monkeypatch)
@@ -165,6 +177,28 @@ def test_route_turn_streams_sse(tmp_path, good_config, monkeypatch):
 def test_route_unknown_session_404(tmp_path, good_config, monkeypatch):
     client = _client(tmp_path, [good_config], monkeypatch)
     assert client.get("/sessions/nope").status_code == 404
+
+
+def test_route_provider_error_surfaces_as_event_not_500(tmp_path, monkeypatch):
+    # a provider/proxy HTTP error (e.g. 400 INVALID_MODEL) must become a clean
+    # SSE 'event: error', NOT crash the stream into a 500.
+    from fleetpy_copilot.llm._http import ProviderHTTPError
+
+    class _BadModelProvider:
+        def generate_verbose(self, prompt, *, correction=None, schema_hint=None):
+            raise ProviderHTTPError('HTTP 400 Bad Request: {"error":{"code":"INVALID_MODEL"}}')
+        def generate(self, prompt, *, correction=None, schema_hint=None):
+            return self.generate_verbose(prompt).config
+
+    client = _client_with_provider(tmp_path, _BadModelProvider(), monkeypatch)
+    sid = client.post("/sessions", json={}).json()["session_id"]
+    r = client.post(f"/sessions/{sid}/turn", json={"message": "ir-only"})
+    assert r.status_code == 200  # the stream itself is a normal 200 response
+    assert "event: error" in r.text and "INVALID_MODEL" in r.text
+
+    # non-streamed path returns a 502 with the detail (not a 500)
+    r2 = client.post(f"/sessions/{sid}/turn", json={"message": "ir-only", "stream": False})
+    assert r2.status_code == 502 and "INVALID_MODEL" in r2.json()["detail"]
 
 
 def test_route_schema_params_catalog(tmp_path, good_config, monkeypatch):
