@@ -186,7 +186,7 @@ def _hai_provider() -> OpenAICompatProvider:
         base_url=os.environ.get("HAI_BASE_URL", "http://localhost:6655"),
         token=os.environ.get("HAI_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN", ""),
         model=os.environ.get("HAI_MODEL", "claude-haiku-4-5"),
-        chat_path="/litellm/v1/chat/completions",
+        chat_path=os.environ.get("HAI_CHAT_PATH", "/litellm/v1/chat/completions"),
     )
 
 
@@ -204,9 +204,13 @@ def _openai_provider() -> OpenAICompatProvider:
 
 
 def _anthropic_provider() -> AnthropicProvider:
+    # Honor ANTHROPIC_BASE_URL (e.g. a local proxy like http://localhost:6655/anthropic)
+    # and accept ANTHROPIC_AUTH_TOKEN as a key fallback, so a proxy setup works without
+    # a code change. Defaults are unchanged (the real api.anthropic.com + ANTHROPIC_API_KEY).
     return AnthropicProvider(
-        api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
+        api_key=os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN", ""),
         model=os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5"),
+        base_url=os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"),
     )
 
 

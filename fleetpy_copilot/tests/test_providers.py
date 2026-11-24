@@ -121,15 +121,36 @@ def test_factory_mock_explicit():
 
 def test_factory_hai_builds_openai_compat(monkeypatch):
     monkeypatch.setenv("HAI_BASE_URL", "http://localhost:6655")
+    monkeypatch.delenv("HAI_CHAT_PATH", raising=False)
     p = make_provider("hai")
     assert isinstance(p, OpenAICompatProvider)
     assert p.chat_path == "/litellm/v1/chat/completions"
 
 
+def test_factory_hai_chat_path_overridable(monkeypatch):
+    # a proxy that exposes a different chat path can be pointed at via env, no code change
+    monkeypatch.setenv("HAI_CHAT_PATH", "/v1/chat/completions")
+    p = make_provider("hai")
+    assert p.chat_path == "/v1/chat/completions"
+
+
 def test_factory_anthropic_requires_key(monkeypatch):
+    # no key from either env var -> must raise (ANTHROPIC_AUTH_TOKEN is a fallback)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
     with pytest.raises(ValueError):
         make_provider("anthropic")
+
+
+def test_factory_anthropic_accepts_auth_token_fallback(monkeypatch):
+    # a proxy setup commonly sets ANTHROPIC_AUTH_TOKEN (+ ANTHROPIC_BASE_URL) instead
+    # of ANTHROPIC_API_KEY; the factory must accept it and honor the base URL.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "tok-123")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://localhost:6655/anthropic/")
+    p = make_provider("anthropic")
+    assert p.api_key == "tok-123"
+    assert p.base_url == "http://localhost:6655/anthropic"  # trailing slash stripped
 
 
 def test_factory_openai_requires_key(monkeypatch):
