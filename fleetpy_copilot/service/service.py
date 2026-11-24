@@ -385,6 +385,20 @@ def make_app(provider: Optional[Provider] = None, *, trace_dir: Optional[str] = 
     return app
 
 
+def create_app():
+    """App factory for uvicorn ``--reload`` (import string + ``factory=True``).
+
+    Reload spawns a fresh worker process that imports this by string and calls it, so
+    it must rebuild everything from the environment (no closed-over state): load
+    ``.env`` and build the real provider exactly as :func:`main` does. In-memory state
+    resets on each reload, but sessions live in SQLite so they survive. On a provider
+    config error it raises (the reload worker logs it) rather than SystemExit."""
+    env_path = os.environ.get("COPILOT_ENV_FILE", ".env")
+    load_dotenv(env_path)
+    provider = make_server_provider()
+    return make_app(provider)
+
+
 def main() -> None:
     """Entry point: ``python -m fleetpy_copilot`` / ``-m fleetpy_copilot.service``.
 
@@ -392,6 +406,10 @@ def main() -> None:
     then builds a REAL provider via ``make_server_provider`` — the server refuses to
     start on the offline ``mock`` or without a key, failing with a clear message
     instead of launching a fake copilot.
+
+    ``COPILOT_RELOAD=1`` runs uvicorn with auto-reload (watches the package and
+    restarts on code edits). Reload requires an import-string app, so this path uses
+    the :func:`create_app` factory; the plain path passes a prebuilt app instance.
     """
     import uvicorn
 
@@ -408,13 +426,24 @@ def main() -> None:
 
     desc = getattr(provider, "describe", lambda: {})()
     label = f"{desc.get('provider', type(provider).__name__)}/{desc.get('model', '?')}"
+    reload_on = os.environ.get("COPILOT_RELOAD", "0") not in ("", "0", "false", "False")
     print(
         _c("● copilot", "bold", "green")
         + _c(f" listening on http://{DEFAULT_HOST}:{DEFAULT_PORT}", "cyan")
-        + _c(f"  provider={label}  endpoint={desc.get('endpoint', '?')}", "dim"),
+        + _c(f"  provider={label}  endpoint={desc.get('endpoint', '?')}", "dim")
+        + (_c("  [reload]", "yellow") if reload_on else ""),
         file=sys.stderr,
     )
-    uvicorn.run(make_app(provider), host=DEFAULT_HOST, port=DEFAULT_PORT, log_level="warning")
+    if reload_on:
+        # watch the package dir so edits to any module (incl. the GUI html) restart
+        pkg_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        uvicorn.run(
+            "fleetpy_copilot.service.service:create_app",
+            factory=True, reload=True, reload_dirs=[pkg_dir],
+            host=DEFAULT_HOST, port=DEFAULT_PORT, log_level="warning",
+        )
+    else:
+        uvicorn.run(make_app(provider), host=DEFAULT_HOST, port=DEFAULT_PORT, log_level="warning")
 
 
 if __name__ == "__main__":  # pragma: no cover
