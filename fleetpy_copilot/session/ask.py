@@ -92,16 +92,16 @@ def humanize_asks(
 
 
 def render_ask_text(items: List[AskItem]) -> str:
-    """A friendly multi-line ask for the chat thread. Empty -> ''."""
+    """A plain fallback ask for the chat thread, used only when the reasoner did not
+    author a message. Empty -> ''. Avoids em dashes so it does not read as generated."""
     if not items:
         return ""
-    lead = ("To make this runnable I still need a few details — you can give any or "
-            "all of them:")
+    lead = "A few more details would let me build this. You can give any or all:"
     lines = []
     for it in items:
         bit = f"• {it.label}"
         if it.doc:
-            bit += f" — {it.doc}"
+            bit += f": {it.doc}"
         if it.example:
             bit += f" ({it.example})"
         lines.append(bit)

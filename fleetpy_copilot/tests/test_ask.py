@@ -30,8 +30,8 @@ def test_module_param_example_lists_valid_values():
 def test_render_ask_text_is_readable_and_not_raw_dump():
     items = humanize_asks(["sim_env", "end_time"], confirmed={})
     text = render_ask_text(items)
-    assert text.startswith("To make this runnable")
     assert "•" in text            # bulleted, friendly
+    assert "—" not in text        # no em dash (reads less AI-generated)
     # uses the human label, not only the raw name
     assert any(i.label != i.name for i in items)
 

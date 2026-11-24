@@ -44,6 +44,7 @@ _VALID_INTENTS = {INTENT_BUILD, INTENT_QUESTION, INTENT_MANUAL_REVIEW, INTENT_SM
 class TurnPlan:
     """The reasoner's plan for one turn (parsed + validated from its JSON reply)."""
     intent: str = INTENT_BUILD
+    message: str = ""   # the natural, user-facing reply the reasoner authored
     answer: str = ""
     ask: List[str] = field(default_factory=list)
     defaults: List[str] = field(default_factory=list)
@@ -83,6 +84,7 @@ def parse_plan(raw: Mapping[str, object]) -> TurnPlan:
         return out
 
     answer = str(raw.get("answer", "") or "")
+    message = str(raw.get("message", "") or "")
     ask = _name_list("ask")
     defaults = _name_list("defaults")
     run_extractor = raw.get("run_extractor")
@@ -92,7 +94,7 @@ def parse_plan(raw: Mapping[str, object]) -> TurnPlan:
         run_extractor = intent in (INTENT_BUILD, INTENT_MANUAL_REVIEW)
     notes = str(raw.get("notes", "") or "")
 
-    return TurnPlan(intent=intent, answer=answer, ask=ask, defaults=defaults,
+    return TurnPlan(intent=intent, message=message, answer=answer, ask=ask, defaults=defaults,
                     run_extractor=run_extractor, notes=notes)
 
 
@@ -152,19 +154,27 @@ def build_context(
     }
 
 
-def run_reasoner(provider, context: Mapping[str, object]) -> TurnPlan:
+#: notes marker set when the reasoner call failed after retry (controller shows a
+#: human message rather than a silent robotic build dump).
+FAILED_NOTE = "__reasoner_failed__"
+
+
+def run_reasoner(provider, context: Mapping[str, object], *, retries: int = 1) -> TurnPlan:
     """Call the provider's reasoner role and return a validated :class:`TurnPlan`.
 
-    If the provider has no ``reason`` method (e.g. a bare mock), or the call fails
-    to parse, degrade to a safe ``build`` plan — the extractor-only behavior, so the
-    copilot still works without a reasoner.
+    If the provider has no ``reason`` method (e.g. a bare mock), degrade silently to
+    a safe ``build`` plan (extractor-only) — the copilot still works without a
+    reasoner. If a real ``reason`` call ERRORS, retry once; if it still fails, return
+    a build plan tagged with :data:`FAILED_NOTE` so the controller can tell the user
+    it had trouble instead of dumping the template silently.
     """
     reason = getattr(provider, "reason", None)
     if not callable(reason):
         return TurnPlan.safe_build("no reasoner role on provider")
-    try:
-        raw = reason(context)
-    except Exception:
-        # a reasoner transport/parse failure must not break the turn — fall back
-        return TurnPlan.safe_build("reasoner call failed; proceeding as build")
-    return parse_plan(raw)
+    last_exc = None
+    for _ in range(retries + 1):
+        try:
+            return parse_plan(reason(context))
+        except Exception as exc:  # transport/parse failure — retry, then surface
+            last_exc = exc
+    return TurnPlan.safe_build(f"{FAILED_NOTE}: {type(last_exc).__name__}: {last_exc}")

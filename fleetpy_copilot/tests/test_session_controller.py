@@ -124,9 +124,10 @@ def test_question_is_answered_not_slot_dumped(good_config):
     provider = MockProvider(
         responses=[partial],
         plans=[
-            {"intent": "build", "run_extractor": True},               # turn 1: build
-            {"intent": "question", "run_extractor": False,            # turn 2: explain
-             "answer": "sim_env selects the simulation loop; rq_file is the demand file."},
+            {"intent": "build", "run_extractor": True,                 # turn 1: build
+             "message": "Got it, a 5 vehicle immediate response study. I just need the sim environment."},
+            {"intent": "question", "run_extractor": False,             # turn 2: explain
+             "message": "sim_env selects the simulation loop; rq_file is the demand file."},
         ],
     )
     ctrl = Controller(provider, do_dry_run=False)
@@ -134,7 +135,8 @@ def test_question_is_answered_not_slot_dumped(good_config):
 
     r1 = ctrl.run_turn(state, "5 vehicles, immediate-response, 2h on the example network")
     assert r1.outcome == OUTCOME_NEEDS_INPUT
-    assert r1.ask_items and "To make this runnable" in r1.assistant_message  # humanized
+    # the reasoner-authored prose is surfaced (not the canned template), chips still provided
+    assert r1.ask_items and r1.assistant_message.startswith("Got it, a 5 vehicle")
 
     r2 = ctrl.run_turn(state, "explain these parameters")
     assert r2.outcome == OUTCOME_ANSWER
@@ -204,3 +206,30 @@ def test_invalid_file_backed_value_not_accepted_and_surfaced(good_config):
     # and the user is told they were invalid
     assert "network_name" in r.other_errors and "demand_name" in r.other_errors
     assert "weren't valid" in r.assistant_message
+
+
+def test_reasoner_message_is_surfaced_on_build(good_config):
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    prov = MockProvider(responses=[partial],
+        plans=[{"intent":"build","run_extractor":True,
+                "message":"Nice, three vehicles with a six minute wait. Which sim environment?"}])
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    r = ctrl.run_turn(st, "immediate-response, 3 vehicles, 6 min wait")
+    assert r.assistant_message.startswith("Nice, three vehicles")
+    assert "—" not in r.assistant_message  # no em dash
+
+
+def test_reasoner_failure_is_surfaced_not_silent(good_config):
+    from fleetpy_copilot.session import reasoner as R
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    class _FlakyReason(MockProvider):
+        def reason(self, context):
+            raise RuntimeError("reasoner down")
+    prov = _FlakyReason(responses=[partial])
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    r = ctrl.run_turn(st, "immediate-response, 3 vehicles")
+    # still produces a usable NeedsInput (extractor ran), but tells the user it struggled
+    assert r.outcome == OUTCOME_NEEDS_INPUT
+    assert "trouble" in r.assistant_message.lower()

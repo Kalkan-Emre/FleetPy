@@ -175,7 +175,8 @@ class Controller:
             tracer.emit("answer", message=f"answered ({plan.intent}), extractor skipped")
             return TurnResult(
                 outcome=OUTCOME_ANSWER,
-                assistant_message=plan.answer or "Happy to help — what would you like to know?",
+                assistant_message=(plan.message or plan.answer
+                                   or "Happy to help, what would you like to know?"),
                 config=dict(state.confirmed),
                 intent=plan.intent,
                 defaults_applied=defaults_applied,
@@ -188,7 +189,8 @@ class Controller:
             tracer.emit("answer", message="manual-edit reaction, extractor skipped")
             return TurnResult(
                 outcome=OUTCOME_ANSWER,
-                assistant_message=plan.answer or "Got it — I've noted your change.",
+                assistant_message=(plan.message or plan.answer
+                                   or "Got it, I've noted your change."),
                 config=dict(state.confirmed),
                 intent=plan.intent,
                 defaults_applied=defaults_applied,
@@ -214,10 +216,6 @@ class Controller:
                     message=f"{result.outcome} · {len(result.config)} param(s) confirmed"
                     + (f" · ask {len(result.ask_items)}" if result.ask_items else "")
                     + (f" · status {result.status}"))
-        # if the reasoner also gave an answer (e.g. a build turn that also explained),
-        # prepend it to the assistant message
-        if plan.answer and plan.intent == reasoner_mod.INTENT_QUESTION:
-            result.assistant_message = f"{plan.answer}\n\n{result.assistant_message}"
         return result
 
     # ---- outcome classification ------------------------------------------------
@@ -250,9 +248,11 @@ class Controller:
             state.status = STATUS_READY
             state.summary = _summarize(state)
             state.turn_context = derive_turn_context(state, missing_mandatory=0, ready=True)
+            msg = (plan.message if (plan and plan.message)
+                   else "Your config is valid and passed the dry run. You're ready to run it.")
             return TurnResult(
                 outcome=OUTCOME_GENERATED,
-                assistant_message="Config is valid and passed dry-run — ready to run.",
+                assistant_message=msg,
                 config=dict(state.confirmed),
                 knowledge_gaps=advisory,  # advisory, non-blocking — still ready
                 mutated=mutated,
@@ -286,10 +286,20 @@ class Controller:
             items = ask_mod.humanize_asks(ask_names, state.confirmed)
             if not items:  # reasoner narrowed to nothing still-missing -> fall back to slots
                 items = ask_mod.humanize_asks([s.name for s in outcome.slots], state.confirmed)
-            msg = ask_mod.render_ask_text(items) or "I need a bit more detail to continue."
+            # the reasoner authors the conversational copy; the humanized bullet list
+            # is the deterministic fallback only when it gave nothing. The GUI shows
+            # ask_items as chips regardless, so the prose never needs to name params.
+            reasoner_failed = bool(plan and reasoner_mod.FAILED_NOTE in (plan.notes or ""))
+            if plan and plan.message and not reasoner_failed:
+                msg = plan.message
+            elif reasoner_failed:
+                msg = ("I had trouble thinking that through just now. Here's what I "
+                       "still need to continue:\n" + (ask_mod.render_ask_text(items) or ""))
+            else:
+                msg = ask_mod.render_ask_text(items) or "I need a bit more detail to continue."
             if outcome.other_errors:
                 bad = "; ".join(f"{k} ({v})" for k, v in outcome.other_errors.items())
-                msg += f"\n\nAlso, these values weren't valid and need fixing: {bad}"
+                msg += f"\n\nAlso, a couple of values weren't valid and need fixing: {bad}"
             return TurnResult(
                 outcome=OUTCOME_NEEDS_INPUT,
                 assistant_message=msg,
