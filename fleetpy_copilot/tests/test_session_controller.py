@@ -233,3 +233,59 @@ def test_reasoner_failure_is_surfaced_not_silent(good_config):
     # still produces a usable NeedsInput (extractor ran), but tells the user it struggled
     assert r.outcome == OUTCOME_NEEDS_INPUT
     assert "trouble" in r.assistant_message.lower()
+
+
+# --- M2.7: the formerly-dead hidden states are now written ---------------------
+
+def test_reasoner_knowledge_gap_is_recorded(good_config):
+    partial = {k: v for k, v in good_config.items() if k != "sim_env"}
+    prov = MockProvider(responses=[partial], plans=[{
+        "intent": "build", "run_extractor": True,
+        "message": "Good start. One thing worth deciding is the fleet size.",
+        "knowledge_gaps": [{"topic": "op_fleet_composition", "question": "How many vehicles?"}],
+    }])
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    r = ctrl.run_turn(st, "an immediate-response study")
+    # the gap is now actually stored (was dead state before)
+    topics = [g.topic for g in st.knowledge_gaps]
+    assert "op_fleet_composition" in topics
+    assert st.knowledge_gaps[0].status == "open"
+
+
+def test_reasoner_change_request_recorded_then_applied(good_config):
+    # turn 1 builds with end_time=7200; turn 2 the user changes it to 3600 and the
+    # reasoner flags a change_request + the extractor returns the new value.
+    cfg2 = dict(good_config); cfg2["end_time"] = 3600
+    prov = MockProvider(
+        responses=[good_config, cfg2],
+        plans=[
+            {"intent": "build", "run_extractor": True},
+            {"intent": "build", "run_extractor": True,
+             "message": "Sure, switching the horizon to one hour.",
+             "change_requests": [{"params": {"end_time": 3600}, "text": "make it 1h"}]},
+        ],
+    )
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    ctrl.run_turn(st, "ir-only on example network, 2h")
+    assert st.confirmed["end_time"] == 7200
+    ctrl.run_turn(st, "actually make it 1 hour")
+    # the change request was recorded AND marked applied once confirmed reflected it
+    assert st.change_requests, "change_requests should no longer be dead"
+    assert st.change_requests[-1].params == {"end_time": 3600}
+    assert st.change_requests[-1].applied is True
+    assert st.confirmed["end_time"] == 3600
+
+
+def test_gap_auto_resolves_when_param_set(good_config):
+    prov = MockProvider(
+        responses=[good_config],
+        plans=[{"intent": "build", "run_extractor": True,
+                "knowledge_gaps": [{"topic": "end_time", "question": "How long?"}]}],
+    )
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    ctrl.run_turn(st, "a full ir study")  # good_config includes end_time -> gap resolves
+    end_gap = [g for g in st.knowledge_gaps if g.topic == "end_time"]
+    assert end_gap and end_gap[0].status == "resolved"

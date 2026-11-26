@@ -33,7 +33,7 @@ from fleetpy_copilot.pipeline.trace import NULL_TRACER, Tracer
 from fleetpy_copilot.llm.provider import Provider
 
 from .state import (
-    SessionState, apply_mutation, mark_satisfied_requests, derive_turn_context,
+    SessionState, ChangeRequest, apply_mutation, mark_satisfied_requests, derive_turn_context,
     STATUS_DESIGNING, STATUS_READY,
 )
 from . import changeawareness
@@ -167,10 +167,33 @@ class Controller:
             "run_extractor": plan.run_extractor,
             "ask": list(plan.ask),
             "defaults": list(plan.defaults),
+            "knowledge_gaps": list(plan.knowledge_gaps),
+            "change_requests": list(plan.change_requests),
             "notes": plan.notes,
             "message": plan.message,
             "manual_review": manual_review,
         })
+
+        # --- write the formerly-dead hidden states (reasoner emits, we record) ---
+        # change requests: the user asked to change already-set value(s). Recorded
+        # now; mark_satisfied_requests (after the extractor merge) flips applied=True
+        # once confirmed reflects them.
+        for cr in plan.change_requests:
+            params = cr.get("params") if isinstance(cr, dict) else None
+            if isinstance(params, dict) and params:
+                state.change_requests.append(ChangeRequest(
+                    params=dict(params), turn=state.turn, text=str(cr.get("text", "") or "")))
+        # knowledge gaps: under-specified design choices (advisory). add_gap dedupes
+        # open topics; resolve_satisfied_gaps later closes any the config now covers.
+        for g in plan.knowledge_gaps:
+            topic = g.get("topic") if isinstance(g, dict) else None
+            question = g.get("question") if isinstance(g, dict) else None
+            if topic and question:
+                gaps_mod.add_gap(state, str(topic), str(question))
+        if plan.change_requests or plan.knowledge_gaps:
+            tracer.emit("reason",
+                        message=f"recorded {len(plan.change_requests)} change-request(s), "
+                        f"{len(plan.knowledge_gaps)} knowledge-gap(s)")
 
         # --- apply reasoner-proposed smart defaults (single write path) ------
         defaults_applied: List[str] = []
