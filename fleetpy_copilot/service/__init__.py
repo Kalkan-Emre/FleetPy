@@ -2,8 +2,6 @@
 from fleetpy_copilot.service.service import (
     DEFAULT_HOST,
     DEFAULT_PORT,
-    serialize_outcome,
-    handle_generate,
     make_app,
     main,
 )
@@ -11,8 +9,6 @@ from fleetpy_copilot.service.service import (
 __all__ = [
     "DEFAULT_HOST",
     "DEFAULT_PORT",
-    "serialize_outcome",
-    "handle_generate",
     "make_app",
     "main",
 ]

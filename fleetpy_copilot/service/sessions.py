@@ -89,7 +89,7 @@ class SessionService:
     def _tracer(self, session_id: str, label: str):
         """A live per-turn tracer: colorful step trace to stderr (so the operator
         watches the two-agent flow in the terminal) + a collector + an optional
-        per-turn JSON file. Mirrors ``handle_generate``'s tracer for ``/generate``."""
+        per-turn JSON file."""
         tracers = [ConsoleTracer(stream=sys.stderr), CollectingTracer()]
         if self.trace_dir is not None:
             rid = f"{session_id[:8]}-{label}-{uuid.uuid4().hex[:4]}"
