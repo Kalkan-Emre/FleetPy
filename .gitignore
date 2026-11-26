@@ -230,7 +230,11 @@ fleetpy_copilot/requirements.txt
 fleetpy_copilot/PROMPT_CHANGELOG.md
 fleetpy_copilot/tests/inputs.py
 fleetpy_copilot/WORKFLOW.md
+# graphify knowledge-graph build artefacts (local-only; rebuild with /graphify)
+/graphify-out/
+fleetpy_copilot/graphify-out/
 
 
 # copilot service per-request trace files (service.py COPILOT_TRACE_DIR, default ./logs)
 logs/
+fleetpy_copilot/knowledge_graph/
