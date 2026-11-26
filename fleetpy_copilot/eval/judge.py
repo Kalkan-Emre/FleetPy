@@ -14,12 +14,11 @@ here and does not touch the ``Provider`` protocol.
 """
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 from typing import List, Mapping, Optional
 
-from fleetpy_copilot.llm import _http
+from fleetpy_copilot.llm import _http, _prompting
 from fleetpy_copilot.session.state import SessionState
 from fleetpy_copilot.session.controller import Controller
 from .golds import Gold
@@ -94,17 +93,17 @@ def _raw_complete(provider, system: str, user: str, *, max_tokens: int = 400) ->
 
 
 def _parse_score(text: str) -> tuple:
-    """Extract (score, rationale) from the judge reply; tolerant of fences/prose."""
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if m:
-        try:
-            obj = json.loads(m.group(0))
-            return float(obj.get("score", 0)), str(obj.get("rationale", ""))
-        except Exception:
-            pass
-    # fallback: find a bare number 0-10
-    n = re.search(r"\b(\d+(?:\.\d+)?)\b", text)
-    return (float(n.group(1)) if n else 0.0), text[:200]
+    """Extract (score, rationale) from the judge reply; tolerant of fences/prose.
+
+    Reuses the production ``parse_reply`` ({...} extractor) for the JSON object, then
+    falls back to a bare number 0-10 if no object is recoverable."""
+    try:
+        obj = _prompting.parse_reply(text)
+        return float(obj.get("score", 0)), str(obj.get("rationale", ""))
+    except (_prompting.ReplyParseError, ValueError, TypeError):
+        pass
+    n = re.search(r"\b(\d+(?:\.\d+)?)\b", text or "")
+    return (float(n.group(1)) if n else 0.0), (text or "")[:200]
 
 
 def judge_gold(gold: Gold, provider, *, do_dry_run: bool = False) -> JudgedGold:

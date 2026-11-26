@@ -108,21 +108,16 @@ class OpenAICompatProvider:
             prompt, correction=correction, schema_hint=schema_hint
         ).config
 
-    def generate_verbose(
-        self,
-        prompt: str,
-        *,
-        correction: Optional[str] = None,
-        schema_hint: Optional[Mapping[str, object]] = None,
-    ) -> GenerationCall:
-        system_prompt = _prompting.build_system_prompt(schema_hint)
-        user_prompt = _prompting.build_user_prompt(prompt, correction)
+    def _chat(self, system_prompt: str, user_prompt: str) -> str:
+        """POST one system+user turn to the OpenAI-compatible endpoint and return the
+        assistant's raw text. The single place this provider builds the request body,
+        attaches auth, and unpacks the ``choices[0].message.content`` reply."""
         body = {
             "model": self.model,
             "max_tokens": self.max_tokens,
             # temperature=0 by default for reproducible output. Safe on this path:
             # the OpenAI /chat/completions schema and the hai proxy both accept it
-            # (verified). NOT added to AnthropicProvider — the native Messages API
+            # (verified). NOT used by AnthropicProvider — the native Messages API
             # rejects temperature with a 400 on current Claude models.
             "temperature": self.temperature,
             "messages": [
@@ -132,7 +127,18 @@ class OpenAICompatProvider:
         }
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
         data = _http.post_json(f"{self.base_url}{self.chat_path}", body, headers=headers)
-        text = data["choices"][0]["message"]["content"]
+        return data["choices"][0]["message"]["content"]
+
+    def generate_verbose(
+        self,
+        prompt: str,
+        *,
+        correction: Optional[str] = None,
+        schema_hint: Optional[Mapping[str, object]] = None,
+    ) -> GenerationCall:
+        system_prompt = _prompting.build_system_prompt(schema_hint)
+        user_prompt = _prompting.build_user_prompt(prompt, correction)
+        text = self._chat(system_prompt, user_prompt)
         return GenerationCall(
             config=_prompting.parse_reply(text),
             system_prompt=system_prompt,
@@ -144,20 +150,10 @@ class OpenAICompatProvider:
         """Reasoner role (Agent 1): same model/endpoint, reasoner system prompt;
         returns the parsed plan dict. A non-JSON reply raises ReplyParseError, which
         the reasoner layer catches and turns into a safe build plan."""
-        system_prompt = _prompting.build_reasoner_system()
-        user_prompt = _prompting.build_reasoner_prompt(context)
-        body = {
-            "model": self.model,
-            "max_tokens": self.max_tokens,
-            "temperature": self.temperature,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-        }
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        data = _http.post_json(f"{self.base_url}{self.chat_path}", body, headers=headers)
-        text = data["choices"][0]["message"]["content"]
+        text = self._chat(
+            _prompting.build_reasoner_system(),
+            _prompting.build_reasoner_prompt(context),
+        )
         return _prompting.parse_reply(text)
 
 
@@ -219,42 +215,11 @@ class AnthropicProvider:
             prompt, correction=correction, schema_hint=schema_hint
         ).config
 
-    def generate_verbose(
-        self,
-        prompt: str,
-        *,
-        correction: Optional[str] = None,
-        schema_hint: Optional[Mapping[str, object]] = None,
-    ) -> GenerationCall:
-        system_prompt = _prompting.build_system_prompt(schema_hint)
-        user_prompt = _prompting.build_user_prompt(prompt, correction)
-        body = {
-            "model": self.model,
-            "max_tokens": self.max_tokens,
-            "system": system_prompt,
-            "messages": [
-                {"role": "user", "content": user_prompt},
-            ],
-        }
-        headers = {
-            "x-api-key": self.api_key,
-            "anthropic-version": self.version,
-        }
-        data = _http.post_json(f"{self.base_url}/v1/messages", body, headers=headers)
-        # content is a list of blocks; concatenate the text blocks.
-        blocks = data.get("content") or []
-        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
-        return GenerationCall(
-            config=_prompting.parse_reply(text),
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            raw_reply=text,
-        )
-
-    def reason(self, context: Mapping[str, object]) -> Dict[str, object]:
-        """Reasoner role (Agent 1): same model/endpoint, reasoner system prompt."""
-        system_prompt = _prompting.build_reasoner_system()
-        user_prompt = _prompting.build_reasoner_prompt(context)
+    def _chat(self, system_prompt: str, user_prompt: str) -> str:
+        """POST one system+user turn to the Messages API and return the assistant's
+        raw text. The single place this provider builds the request body, attaches
+        auth, and concatenates the ``content`` text blocks. No ``temperature`` — the
+        native Messages API 400s on it for current Claude models."""
         body = {
             "model": self.model,
             "max_tokens": self.max_tokens,
@@ -264,7 +229,31 @@ class AnthropicProvider:
         headers = {"x-api-key": self.api_key, "anthropic-version": self.version}
         data = _http.post_json(f"{self.base_url}/v1/messages", body, headers=headers)
         blocks = data.get("content") or []
-        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+        return "".join(b.get("text", "") for b in blocks if isinstance(b, dict))
+
+    def generate_verbose(
+        self,
+        prompt: str,
+        *,
+        correction: Optional[str] = None,
+        schema_hint: Optional[Mapping[str, object]] = None,
+    ) -> GenerationCall:
+        system_prompt = _prompting.build_system_prompt(schema_hint)
+        user_prompt = _prompting.build_user_prompt(prompt, correction)
+        text = self._chat(system_prompt, user_prompt)
+        return GenerationCall(
+            config=_prompting.parse_reply(text),
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            raw_reply=text,
+        )
+
+    def reason(self, context: Mapping[str, object]) -> Dict[str, object]:
+        """Reasoner role (Agent 1): same model/endpoint, reasoner system prompt."""
+        text = self._chat(
+            _prompting.build_reasoner_system(),
+            _prompting.build_reasoner_prompt(context),
+        )
         return _prompting.parse_reply(text)
 
 

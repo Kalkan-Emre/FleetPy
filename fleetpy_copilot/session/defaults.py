@@ -40,8 +40,12 @@ STUDY_SHAPING: frozenset = frozenset({
 })
 
 
-def default_for(param: str) -> object:
-    """The curated default for ``param``, or ``None`` if there is no safe one."""
+def smart_default_for(param: str) -> object:
+    """The curated default for ``param``, or ``None`` if there is no safe one.
+
+    Named distinctly from :func:`fleetpy_copilot.core.schema.default_for` (FleetPy's
+    own schema default) — this is the newcomer-safe curated default, a different map.
+    """
     return SMART_DEFAULTS.get(param)
 
 

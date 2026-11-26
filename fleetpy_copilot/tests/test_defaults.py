@@ -32,7 +32,7 @@ def test_proposable_empty_when_nothing_safe():
 
 
 def test_default_for_and_has_default():
-    assert defaults.default_for("random_seed") == 0
+    assert defaults.smart_default_for("random_seed") == 0
     assert defaults.has_default("random_seed") is True
-    assert defaults.default_for("sim_env") is None
+    assert defaults.smart_default_for("sim_env") is None
     assert defaults.has_default("sim_env") is False

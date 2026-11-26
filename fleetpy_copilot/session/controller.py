@@ -213,7 +213,7 @@ class Controller:
 
         # --- apply reasoner-proposed smart defaults (single write path) ------
         defaults_applied: List[str] = []
-        proposed = {p: defaults_mod.default_for(p) for p in plan.defaults
+        proposed = {p: defaults_mod.smart_default_for(p) for p in plan.defaults
                     if defaults_mod.has_default(p)}
         if proposed:
             recs = apply_mutation(state, proposed, source="agent_default")
