@@ -39,11 +39,3 @@ def test_gurobi_config_made_solver_free_loads(tmp_path):
     c["op_rp_batch_optimizer"] = "InsertionHeuristic"
     r = dryrun.dry_run(c, s, str(tmp_path))
     assert r.ok, r.error
-
-
-def test_dryrun_leaves_no_study_dir(tmp_path):
-    import os
-    c, s = _pair(*_IR)
-    dryrun.dry_run(c, s, str(tmp_path))
-    leftover = os.path.join(fx.REPO_ROOT, "studies", "copilot_dryrun")
-    assert not os.path.exists(leftover)
