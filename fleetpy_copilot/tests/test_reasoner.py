@@ -130,3 +130,20 @@ def test_parse_new_fields_default_empty_and_never_raise():
     # garbage shapes tolerated
     p2 = parse_plan({"knowledge_gaps": "nope", "change_requests": {"x": 1}})
     assert p2.knowledge_gaps == [] and p2.change_requests == []
+
+
+def test_build_context_includes_churn_and_change_request_flags():
+    from fleetpy_copilot.session.state import apply_mutation, ChangeRequest
+    st = SessionState(session_id="s1")
+    # churn: fleet size changed twice
+    st.turn = 1; apply_mutation(st, {"nr_mod_operators": 1}, source="agent")
+    st.turn = 2; apply_mutation(st, {"nr_mod_operators": 2}, source="user")
+    st.turn = 3; apply_mutation(st, {"nr_mod_operators": 3}, source="user")
+    st.change_requests.append(ChangeRequest(params={"nr_mod_operators": 3}, turn=3, text="three", applied=True))
+    ctx = build_context(st, "ok")
+    # churn hint present for the repeatedly-changed param
+    churn_params = [c["param"] for c in ctx["churn"]]
+    assert "nr_mod_operators" in churn_params
+    # change_requests carry applied + text so the reasoner can reason about them
+    assert ctx["change_requests"][0]["applied"] is True
+    assert ctx["change_requests"][0]["text"] == "three"

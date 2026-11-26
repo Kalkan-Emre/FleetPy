@@ -172,14 +172,24 @@ def build_context(
         if opts:
             data_options[p] = opts
 
+    # churn hint: params the user has changed repeatedly (reuse the deterministic
+    # detector), so the reasoner can ask 'final value or a sweep?' rather than guess.
+    try:
+        from . import changeawareness as _ca
+        churn = [{"param": f.param, "values": f.values, "reasons": f.reasons}
+                 for f in _ca.detect(state)]
+    except Exception:
+        churn = []
+
     return {
         "user_message": user_text,
         "recent_messages": recent_messages or [],
         "current_config": dict(state.confirmed),
         "param_history": history_summary,
         "manual_edits": manual_edits,
-        "change_requests": [c.to_json() for c in state.change_requests],
+        "change_requests": [c.to_json() for c in state.change_requests],  # incl. applied + text
         "knowledge_gaps": [g.to_json() for g in state.knowledge_gaps],
+        "churn": churn,
         "open_slots": list(open_slots or []),
         "data_options": data_options,
         "manual_review": manual_review,
