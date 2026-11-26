@@ -32,7 +32,7 @@ class ReplyParseError(ValueError):
 #: Version of the prompt surface (system + user builders below). Bump whenever the
 #: wording or grounding changes, and add a PROMPT_CHANGELOG.md entry, so a scoreboard
 #: can be attributed to the exact prompt that produced it (M2.5).
-PROMPT_VERSION = "v4"
+PROMPT_VERSION = "v5"
 
 _SYSTEM = (
     "You translate a natural-language Mobility-on-Demand simulation request into a "
@@ -147,7 +147,16 @@ _REASONER_SYSTEM = (
     "(name them in ask/defaults as appropriate, set run_extractor=true) and say which "
     "you chose and why, in plain language.\n"
     "Rules: use ONLY parameter names present in the provided catalog; never invent "
-    "names. For 'explain these parameters' set intent=question, run_extractor=false."
+    "names. For 'explain these parameters' set intent=question, run_extractor=false.\n"
+    "If the context has a non-empty 'data_facts' object, the user is asking ABOUT a "
+    "dataset (a network, demand set, vehicle type, zone or infra). Set intent=question, "
+    "run_extractor=false, and write 'message' from those facts: cite the real numbers "
+    "(node/edge counts, CRS, request-file counts, vehicle spec, zone/depot counts). For "
+    "a comparison, contrast the two entries plainly. Never state a value that is not in "
+    "data_facts; if a fact is missing there, say you do not have it.\n"
+    "If the context has a non-empty 'knowledge' string (facts from the FleetPy source "
+    "graph about a module or class, e.g. its base classes and methods), BASE any "
+    "explanation of that module/class on it and do not invent behavior beyond it."
 )
 
 

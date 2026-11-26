@@ -31,6 +31,7 @@ from typing import Dict, List, Mapping, Optional
 from fleetpy_copilot.core import schema
 from .state import SessionState
 from . import datacatalog
+from . import dataprofile
 
 # valid intents; anything else is coerced to "build"
 INTENT_BUILD = "build"
@@ -139,6 +140,7 @@ def build_context(
     open_slots: Optional[List[str]] = None,
     manual_review: bool = False,
     catalog_limit: int = 40,
+    knowledge: Optional[str] = None,
 ) -> Dict[str, object]:
     """Assemble the curated reasoner context from session state + the schema catalog.
 
@@ -172,6 +174,13 @@ def build_context(
         if opts:
             data_options[p] = opts
 
+    # cheap metadata for any KNOWN data entity the user named (or that is already in
+    # the config), so the reasoner can answer "what is X?" / "how do X and Y differ?"
+    # with real numbers instead of guessing. Keyed "<kind>:<name>"; {} if none named.
+    data_facts = dataprofile.facts_for_mentions(
+        user_text, dict(state.confirmed), recent_messages or []
+    )
+
     # churn hint: params the user has changed repeatedly (reuse the deterministic
     # detector), so the reasoner can ask 'final value or a sweep?' rather than guess.
     try:
@@ -192,8 +201,10 @@ def build_context(
         "churn": churn,
         "open_slots": list(open_slots or []),
         "data_options": data_options,
+        "data_facts": data_facts,
         "manual_review": manual_review,
         "catalog": catalog,
+        "knowledge": knowledge or "",  # grounded facts from the FleetPy code graph (if any)
     }
 
 

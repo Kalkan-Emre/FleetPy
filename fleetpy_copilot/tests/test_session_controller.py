@@ -146,6 +146,26 @@ def test_question_is_answered_not_slot_dumped(good_config):
     assert len(provider.calls) == 1
 
 
+def test_describe_data_answered_with_facts_not_extracted():
+    """Asking 'what is example_network?' is a question turn: the reasoner answers from
+    data facts, the extractor is never consulted, and it is not a slot dump."""
+    provider = MockProvider(
+        responses=[],  # extractor must NOT be called
+        plans=[
+            {"intent": "question", "run_extractor": False,
+             "message": "example_network has 7617 nodes and 11366 edges, CRS EPSG:32632."},
+        ],
+    )
+    ctrl = Controller(provider, do_dry_run=False)
+    state = SessionState(session_id="s1")
+
+    r = ctrl.run_turn(state, "what is example_network?")
+    assert r.outcome == OUTCOME_ANSWER
+    assert "7617 nodes" in r.assistant_message
+    assert r.slots == []
+    assert len(provider.calls) == 0  # extractor never called
+
+
 def test_reasoner_defaults_are_applied_via_mutation(good_config):
     partial = {k: v for k, v in good_config.items() if k not in ("sim_env", "random_seed")}
     provider = MockProvider(
@@ -289,3 +309,48 @@ def test_gap_auto_resolves_when_param_set(good_config):
     ctrl.run_turn(st, "a full ir study")  # good_config includes end_time -> gap resolves
     end_gap = [g for g in st.knowledge_gaps if g.topic == "end_time"]
     assert end_gap and end_gap[0].status == "resolved"
+
+
+# --- M3.0: code-graph grounding into the reasoner context ----------------------
+
+def test_question_turn_grounds_from_graph_when_available(good_config, monkeypatch):
+    # capture the context the reasoner receives
+    import fleetpy_copilot.session.reasoner as R
+    seen = {}
+    orig = R.build_context
+    def spy(state, user_text, **kw):
+        ctx = orig(state, user_text, **kw)
+        seen["knowledge"] = ctx.get("knowledge")
+        return ctx
+    monkeypatch.setattr(R, "build_context", spy)
+
+    from fleetpy_copilot.knowledge import graph as kg
+    kg.clear_cache()
+    prov = MockProvider(responses=[good_config],
+        plans=[{"intent": "question", "run_extractor": False,
+                "message": "Those fleet controls differ in how they assign vehicles."}])
+    ctrl = Controller(prov, do_dry_run=False)
+    st = SessionState(session_id="s1")
+    st.confirmed["op_module"] = "PoolingIRSOnly"  # a module param in play -> candidates
+    ctrl.run_turn(st, "how do the fleet control modules differ?")
+    if kg.graph_available():
+        assert seen["knowledge"]  # grounding was computed + passed into context
+        assert "src/fleetctrl/" in seen["knowledge"]
+    else:
+        assert seen["knowledge"] in (None, "")  # no graph -> no grounding, unchanged
+
+
+def test_no_graph_leaves_context_knowledge_empty(good_config, monkeypatch, tmp_path):
+    monkeypatch.setenv("COPILOT_GRAPH_DIR", str(tmp_path / "none"))
+    from fleetpy_copilot.knowledge import graph as kg
+    kg.clear_cache()
+    import fleetpy_copilot.session.reasoner as R
+    seen = {}
+    orig = R.build_context
+    monkeypatch.setattr(R, "build_context",
+                        lambda s, u, **kw: seen.setdefault("k", orig(s, u, **kw).get("knowledge")) or orig(s, u, **kw))
+    prov = MockProvider(responses=[good_config], plans=[{"intent": "build", "run_extractor": True}])
+    ctrl = Controller(prov, do_dry_run=False)
+    ctrl.run_turn(SessionState(session_id="s1"), "ir-only on example network")
+    assert seen.get("k") in (None, "")
+    kg.clear_cache()

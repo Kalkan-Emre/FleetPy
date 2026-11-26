@@ -148,17 +148,37 @@ class Controller:
         self.last_records = []
         open_slots = [s.name for s in self._last_slots.get(sid, [])]
 
+        # --- optional: ground module/class questions in the FleetPy code graph ---
+        # advisory, best-effort, None if no graph (COPILOT_GRAPH_DIR). Candidates are
+        # the valid class values of module-selecting params in play, so a question
+        # like 'how do the fleet controls differ' resolves to real src/ classes.
+        knowledge = None
+        try:
+            from fleetpy_copilot.knowledge import graph as _kg
+            if _kg.graph_available():
+                from fleetpy_copilot.core import schema as _schema
+                cands: List[str] = []
+                for p in set(open_slots) | set(state.confirmed.keys()):
+                    if p in _schema.MODULE_PARAMS:
+                        cands += _schema.valid_values_for(p)
+                knowledge = _kg.query(user_text, candidates=cands or None)
+        except Exception:
+            knowledge = None
+
         # --- Agent 1: reason over the full picture ---------------------------
         context = reasoner_mod.build_context(
             state, user_text,
             recent_messages=recent_messages,
             open_slots=open_slots,
             manual_review=manual_review,
+            knowledge=knowledge,
         )
         with tracer.span("reason"):
             plan = reasoner_mod.run_reasoner(self.provider, context)
         tracer.emit("reason", message=f"intent={plan.intent} run_extractor={plan.run_extractor}",
                     intent=plan.intent, notes=plan.notes)
+        if knowledge:
+            tracer.emit("reason", message="grounded in FleetPy code graph", knowledge=knowledge)
         # hidden dev trail: record the reasoner's plan for this turn (Dev panel only)
         state.reason_log.append({
             "turn": state.turn,
