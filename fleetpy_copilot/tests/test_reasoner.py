@@ -100,3 +100,33 @@ def test_run_reasoner_swallows_exception():
         def generate(self, *a, **k): return {}
     p = run_reasoner(_Boom(), {})
     assert p.intent == INTENT_BUILD and "failed" in p.notes
+
+
+# --- M2.7: knowledge_gaps + change_requests in the plan ------------------------
+
+def test_parse_knowledge_gaps():
+    p = parse_plan({"intent": "build", "knowledge_gaps": [
+        {"topic": "op_fleet_composition", "question": "How many vehicles?"},
+        {"topic": "", "question": "dropped (no topic)"},      # malformed -> dropped
+        {"question": "dropped (no topic key)"},
+    ]})
+    assert p.knowledge_gaps == [{"topic": "op_fleet_composition", "question": "How many vehicles?"}]
+
+
+def test_parse_change_requests_keeps_known_params():
+    p = parse_plan({"intent": "build", "change_requests": [
+        {"params": {"end_time": 3600, "not_a_param": 9}, "text": "make it an hour"},
+        {"params": {}, "text": "empty dropped"},
+        {"text": "no params dropped"},
+    ]})
+    assert len(p.change_requests) == 1
+    assert p.change_requests[0]["params"] == {"end_time": 3600}  # junk param filtered
+    assert p.change_requests[0]["text"] == "make it an hour"
+
+
+def test_parse_new_fields_default_empty_and_never_raise():
+    p = parse_plan({"intent": "build"})
+    assert p.knowledge_gaps == [] and p.change_requests == []
+    # garbage shapes tolerated
+    p2 = parse_plan({"knowledge_gaps": "nope", "change_requests": {"x": 1}})
+    assert p2.knowledge_gaps == [] and p2.change_requests == []

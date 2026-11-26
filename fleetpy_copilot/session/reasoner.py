@@ -50,6 +50,12 @@ class TurnPlan:
     defaults: List[str] = field(default_factory=list)
     run_extractor: bool = True
     notes: str = ""
+    #: under-specified design choices the reasoner wants to flag (advisory,
+    #: non-blocking). Each: {"topic": <param-or-key>, "question": <what to ask>}.
+    knowledge_gaps: List[Dict[str, str]] = field(default_factory=list)
+    #: changes to already-confirmed values the reasoner detected this turn.
+    #: Each: {"params": {name: value, …}, "text": <user's phrasing>}.
+    change_requests: List[Dict[str, object]] = field(default_factory=list)
 
     @classmethod
     def safe_build(cls, notes: str = "fallback: treated as a build request") -> "TurnPlan":
@@ -94,8 +100,35 @@ def parse_plan(raw: Mapping[str, object]) -> TurnPlan:
         run_extractor = intent in (INTENT_BUILD, INTENT_MANUAL_REVIEW)
     notes = str(raw.get("notes", "") or "")
 
+    # knowledge gaps: list of {topic, question}; drop malformed/empty entries.
+    gaps: List[Dict[str, str]] = []
+    gv = raw.get("knowledge_gaps")
+    if isinstance(gv, list):
+        for g in gv:
+            if isinstance(g, Mapping):
+                topic = str(g.get("topic", "") or "").strip()
+                question = str(g.get("question", "") or "").strip()
+                if topic and question:
+                    gaps.append({"topic": topic, "question": question})
+
+    # change requests: list of {params: {name: value}, text}; keep only known params.
+    changes: List[Dict[str, object]] = []
+    cv = raw.get("change_requests")
+    if isinstance(cv, list):
+        for c in cv:
+            if not isinstance(c, Mapping):
+                continue
+            params = c.get("params")
+            if not isinstance(params, Mapping):
+                continue
+            kept = {k: v for k, v in params.items()
+                    if isinstance(k, str) and schema.is_known_param(k)}
+            if kept:
+                changes.append({"params": dict(kept), "text": str(c.get("text", "") or "")})
+
     return TurnPlan(intent=intent, message=message, answer=answer, ask=ask, defaults=defaults,
-                    run_extractor=run_extractor, notes=notes)
+                    run_extractor=run_extractor, notes=notes,
+                    knowledge_gaps=gaps, change_requests=changes)
 
 
 def build_context(

@@ -32,7 +32,7 @@ class ReplyParseError(ValueError):
 #: Version of the prompt surface (system + user builders below). Bump whenever the
 #: wording or grounding changes, and add a PROMPT_CHANGELOG.md entry, so a scoreboard
 #: can be attributed to the exact prompt that produced it (M2.5).
-PROMPT_VERSION = "v3"
+PROMPT_VERSION = "v4"
 
 _SYSTEM = (
     "You translate a natural-language Mobility-on-Demand simulation request into a "
@@ -126,6 +126,14 @@ _REASONER_SYSTEM = (
     "the user (e.g. random_seed, nr_mod_operators, user_max_decision_time)\n"
     '  "run_extractor": true to (re)build the config from the request this turn; false '
     "for a pure question/smalltalk/manual-review with nothing new to parse\n"
+    '  "knowledge_gaps": list of {"topic": <param name or short key>, "question": <one '
+    "sentence>} for under-specified DESIGN CHOICES worth flagging, e.g. the user has not "
+    "decided fleet size yet and it drives the whole study. Advisory and non-blocking; "
+    "do NOT put schema-mandatory missing params here (those go in ask). Only flag what "
+    "genuinely matters; an empty list is fine.\n"
+    '  "change_requests": list of {"params": {name: value}, "text": <what the user said>} '
+    "when the user asks to CHANGE a value they already set this session. Use the real "
+    "catalog param names. Empty list if nothing changed.\n"
     '  "notes": one short internal rationale line (not shown to the user)\n\n'
     "STYLE for message/answer — this matters:\n"
     "  * Sound human and specific to THIS message. Never reuse a fixed template.\n"
@@ -133,6 +141,8 @@ _REASONER_SYSTEM = (
     "sentences with commas and periods. (Hyphens inside a real parameter value are "
     "fine.)\n"
     "  * Be brief and warm. No boilerplate like 'To make this runnable I still need'.\n"
+    "  * If you flag a knowledge_gap, mention it NATURALLY in the message as a gentle "
+    "suggestion, do not nag or list it mechanically.\n"
     "  * If the user asked you to assume or pick values, propose sensible ones "
     "(name them in ask/defaults as appropriate, set run_extractor=true) and say which "
     "you chose and why, in plain language.\n"
