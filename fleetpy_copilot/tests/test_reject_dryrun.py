@@ -13,7 +13,8 @@ import pytest
 
 from src.misc.config import ConstantConfig, ScenarioConfig
 
-from fleetpy_copilot import dryrun, validate
+import fleetpy_copilot.core.dryrun as dryrun
+import fleetpy_copilot.core.validate as validate
 from fleetpy_copilot.tests import _fixtures as fx
 
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 
-from fleetpy_copilot.providers import make_provider
+from fleetpy_copilot.llm.providers import make_provider
 
 from .harness import run_harness
 

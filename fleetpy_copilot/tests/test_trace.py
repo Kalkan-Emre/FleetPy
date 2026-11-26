@@ -8,11 +8,11 @@ import io
 
 import pytest
 
-from fleetpy_copilot import schema
-from fleetpy_copilot.generate import generate_config
-from fleetpy_copilot.provider import MockProvider
+import fleetpy_copilot.core.schema as schema
+from fleetpy_copilot.pipeline.generate import generate_config
+from fleetpy_copilot.llm.provider import MockProvider
 from fleetpy_copilot.tests import _fixtures
-from fleetpy_copilot.trace import (
+from fleetpy_copilot.pipeline.trace import (
     NULL_TRACER,
     CollectingTracer,
     CompositeTracer,
@@ -143,8 +143,8 @@ def test_repair_exhausted_trace(good_config):
 
 
 def test_dry_run_failed_trace(good_config, monkeypatch):
-    from fleetpy_copilot import generate as gen
-    from fleetpy_copilot.dryrun import DryRunResult
+    import fleetpy_copilot.pipeline.generate as gen
+    from fleetpy_copilot.core.dryrun import DryRunResult
     monkeypatch.setattr(gen, "dry_run_tmp",
                         lambda base, cand: DryRunResult(ok=False, error="boom"))
     t = CollectingTracer()
@@ -231,7 +231,7 @@ def test_composite_fans_out(good_config):
 # --- trace is the only narration -----------------------------------------------
 
 def test_no_print_in_generate_source():
-    import fleetpy_copilot.generate as gen
+    import fleetpy_copilot.pipeline.generate as gen
     src = open(gen.__file__).read()
     assert "print(" not in src
 
@@ -315,7 +315,7 @@ def test_provider_error_event_then_reraise():
 
 def test_provider_descriptor_has_no_secret():
     # describe() must never leak the token/key
-    from fleetpy_copilot.providers import OpenAICompatProvider
+    from fleetpy_copilot.llm.providers import OpenAICompatProvider
     p = OpenAICompatProvider(base_url="http://x", model="m", token="SECRET")
     d = p.describe()
     assert "SECRET" not in str(d)

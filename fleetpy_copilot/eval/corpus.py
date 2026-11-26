@@ -3,7 +3,7 @@
 The "47 studies/*/scenarios/*.csv" figure is a raw CSV count; most are solver-based
 or use parameters outside the 201-name schema and are NOT valid NL->config cases in
 this solver-free environment. The ground truth is already enumerated and verified in
-``tests/_fixtures.py``; we reuse it rather than re-deriving (and re-making its
+``eval/_fixtures.py``; we reuse it rather than re-deriving (and re-making its
 mistakes).
 
 - INCLUDE: ``SOLVER_FREE_DRYRUN_PAIRS`` — pairs that actually load in this .venv.
@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List
 
-from fleetpy_copilot.tests import _fixtures as fx
+from . import _fixtures as fx
 
 
 @dataclass

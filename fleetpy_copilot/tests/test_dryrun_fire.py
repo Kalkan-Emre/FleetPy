@@ -4,7 +4,7 @@ import pytest
 
 from src.misc.config import ConstantConfig, ScenarioConfig
 
-from fleetpy_copilot import dryrun
+import fleetpy_copilot.core.dryrun as dryrun
 from fleetpy_copilot.tests import _fixtures as fx
 
 _DRYRUN_IDS = [s for _, s in fx.SOLVER_FREE_DRYRUN_PAIRS]

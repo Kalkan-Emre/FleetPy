@@ -2,7 +2,7 @@
 missing mandatory params, and wrong-type values."""
 import pytest
 
-from fleetpy_copilot import validate
+import fleetpy_copilot.core.validate as validate
 from fleetpy_copilot.tests import _fixtures as fx
 
 _BASE = fx.CLEAN_ACCEPT_PAIRS[0]  # the clean IR config to corrupt

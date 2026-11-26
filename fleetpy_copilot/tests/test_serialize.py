@@ -3,7 +3,7 @@ import os
 
 from src.misc.config import ConstantConfig, ScenarioConfig
 
-from fleetpy_copilot import serialize
+import fleetpy_copilot.core.serialize as serialize
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXAMPLE_SCENARIOS = os.path.join(REPO_ROOT, "studies", "example_study", "scenarios")

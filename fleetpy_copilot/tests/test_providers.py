@@ -9,9 +9,10 @@ import os
 
 import pytest
 
-from fleetpy_copilot import _prompting, providers
-from fleetpy_copilot.provider import MockProvider, Provider
-from fleetpy_copilot.providers import (
+import fleetpy_copilot.llm._prompting as _prompting
+import fleetpy_copilot.llm.providers as providers
+from fleetpy_copilot.llm.provider import MockProvider, Provider
+from fleetpy_copilot.llm.providers import (
     AnthropicProvider, OpenAICompatProvider, make_provider,
 )
 

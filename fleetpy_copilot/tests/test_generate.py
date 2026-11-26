@@ -7,11 +7,12 @@ responses.
 """
 import pytest
 
-from fleetpy_copilot import generate, schema
-from fleetpy_copilot.generate import (
+import fleetpy_copilot.pipeline.generate as generate
+import fleetpy_copilot.core.schema as schema
+from fleetpy_copilot.pipeline.generate import (
     DryRunFailed, GeneratedConfig, GenerationFailed, NeedsInput, generate_config,
 )
-from fleetpy_copilot.provider import MockProvider, Provider
+from fleetpy_copilot.llm.provider import MockProvider, Provider
 from fleetpy_copilot.tests import _fixtures
 
 
@@ -149,8 +150,8 @@ def test_constant_merged_under_candidate():
 def test_dry_run_failure_returns_dry_run_failed(good_config, monkeypatch):
     # a config can validate clean yet fail FleetPy init. The loop must surface that
     # as DryRunFailed, NOT a GeneratedConfig carrying a failed dry_run in the field.
-    from fleetpy_copilot import generate as gen
-    from fleetpy_copilot.dryrun import DryRunResult
+    import fleetpy_copilot.pipeline.generate as gen
+    from fleetpy_copilot.core.dryrun import DryRunResult
 
     monkeypatch.setattr(
         gen, "dry_run_tmp",
@@ -165,8 +166,8 @@ def test_dry_run_failure_returns_dry_run_failed(good_config, monkeypatch):
 
 def test_generated_config_dry_run_is_always_ok_when_present(good_config, monkeypatch):
     # the invariant: a GeneratedConfig with a non-None dry_run always has dry_run.ok
-    from fleetpy_copilot import generate as gen
-    from fleetpy_copilot.dryrun import DryRunResult
+    import fleetpy_copilot.pipeline.generate as gen
+    from fleetpy_copilot.core.dryrun import DryRunResult
 
     monkeypatch.setattr(gen, "dry_run_tmp", lambda base, cand: DryRunResult(ok=True))
     out = generate_config("x", MockProvider([good_config]), do_dry_run=True)

@@ -7,7 +7,7 @@ from fleetpy_copilot.eval import (
 )
 from fleetpy_copilot.eval.corpus import excluded_pairs
 from fleetpy_copilot.eval.harness import Scoreboard
-from fleetpy_copilot.provider import MockProvider
+from fleetpy_copilot.llm.provider import MockProvider
 from fleetpy_copilot.tests import _fixtures as fx
 
 
@@ -91,8 +91,8 @@ def test_harness_row_shape_and_perfect_match():
 def test_harness_distinguishes_validate_from_dryrun(monkeypatch):
     # A config that validates clean but fails the dry-run gate -> validate_clean True,
     # dry_run_pass False. Proves the two signals are scored distinctly.
-    from fleetpy_copilot import generate as gen
-    from fleetpy_copilot.dryrun import DryRunResult
+    import fleetpy_copilot.pipeline.generate as gen
+    from fleetpy_copilot.core.dryrun import DryRunResult
 
     corpus = build_corpus()
     ir = next(e for e in corpus if e.tag == "ir_only")

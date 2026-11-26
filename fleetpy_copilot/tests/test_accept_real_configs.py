@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from fleetpy_copilot import validate
+import fleetpy_copilot.core.validate as validate
 from fleetpy_copilot.tests import _fixtures as fx
 
 _CLEAN_IDS = [s for _, s in fx.CLEAN_ACCEPT_PAIRS]

@@ -1,5 +1,5 @@
 """Tests for the closed-vocabulary schema."""
-from fleetpy_copilot import schema
+import fleetpy_copilot.core.schema as schema
 
 
 def test_schema_has_all_params():

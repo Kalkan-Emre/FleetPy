@@ -30,11 +30,11 @@ import sys
 import textwrap
 from typing import List
 
-from fleetpy_copilot.generate import (
+from fleetpy_copilot.pipeline.generate import (
     DryRunFailed, GeneratedConfig, GenerationFailed, NeedsInput, generate_config,
 )
-from fleetpy_copilot.providers import make_provider
-from fleetpy_copilot.trace import ConsoleTracer, NULL_TRACER
+from fleetpy_copilot.llm.providers import make_provider
+from fleetpy_copilot.pipeline.trace import ConsoleTracer, NULL_TRACER
 
 from fleetpy_copilot.tests.inputs import PROMPTS, by_id, by_tag
 

@@ -17,11 +17,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from fleetpy_copilot import _prompting
-from fleetpy_copilot.generate import (
+import fleetpy_copilot.llm._prompting as _prompting
+from fleetpy_copilot.pipeline.generate import (
     DryRunFailed, GeneratedConfig, GenerationFailed, NeedsInput, generate_config,
 )
-from fleetpy_copilot.provider import Provider
+from fleetpy_copilot.llm.provider import Provider
 
 from .corpus import CorpusEntry, build_corpus, excluded_pairs
 from .prompts import PROMPT_TEMPLATE_VERSION, derive_prompt

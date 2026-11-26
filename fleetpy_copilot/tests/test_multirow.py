@@ -4,7 +4,8 @@ import pytest
 
 from src.misc.config import ScenarioConfig
 
-from fleetpy_copilot import serialize, validate
+import fleetpy_copilot.core.serialize as serialize
+import fleetpy_copilot.core.validate as validate
 from fleetpy_copilot.tests import _fixtures as fx
 
 

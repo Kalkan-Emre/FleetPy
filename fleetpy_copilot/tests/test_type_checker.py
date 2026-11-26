@@ -1,7 +1,7 @@
 """Unit tests for the scalar type-checker in validate.py."""
 import pytest
 
-from fleetpy_copilot import validate
+import fleetpy_copilot.core.validate as validate
 
 
 @pytest.mark.parametrize("v", [5, "5", "-3", "0", "  7  "])

@@ -15,7 +15,7 @@ import math
 import pytest
 from hypothesis import given, strategies as st
 
-from fleetpy_copilot import validate
+import fleetpy_copilot.core.validate as validate
 
 
 # strategy: finite floats, plus the awkward specials the loader/LLM can produce
