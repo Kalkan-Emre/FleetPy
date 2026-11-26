@@ -75,7 +75,7 @@ def _judge_prompt(gold: Gold, transcript: List[TurnTrace]) -> str:
     return "\n".join(lines)
 
 
-def _raw_complete(provider, system: str, user: str) -> str:
+def _raw_complete(provider, system: str, user: str, *, max_tokens: int = 400) -> str:
     """A direct chat completion against the provider's endpoint (OpenAI-compatible
     shape), temperature 0, for the judge only. Reuses the provider's base_url/token/
     model so no new config is needed. Raises ProviderHTTPError on failure."""
@@ -85,7 +85,7 @@ def _raw_complete(provider, system: str, user: str) -> str:
     token = getattr(provider, "token", "") or getattr(provider, "api_key", "")
     if not base or not model:
         raise RuntimeError("judge needs a real OpenAI-compatible provider (base_url + model)")
-    body = {"model": model, "max_tokens": 400, "temperature": 0,
+    body = {"model": model, "max_tokens": max_tokens, "temperature": 0,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}]}
     headers = {"Authorization": f"Bearer {token}"} if token else {}

@@ -58,10 +58,22 @@ _PROPOSE_SYSTEM = (
     "(transcript + the judge's rationale). Propose a REVISED full reasoner system "
     "prompt that would score better: more natural, answers questions directly, uses "
     "provided grounding, never dumps raw parameter names, tracks intent. Keep its "
-    "JSON-output contract and field names intact. Reply with ONLY a JSON object: "
-    '{"prompt": "<the full revised system prompt>", "structural": "<optional: one or '
-    'two ideas that need a CODE change, not just wording; empty string if none>"}.'
+    "JSON-output contract and field names intact.\n"
+    "Reply in EXACTLY this format, nothing else:\n"
+    "<<<PROMPT>>>\n"
+    "the full revised system prompt here, as plain text (it may contain quotes and "
+    "newlines freely)\n"
+    "<<<END>>>\n"
+    "<<<STRUCTURAL>>>\n"
+    "optional: one or two ideas that need a CODE change, not just wording; leave blank "
+    "if none\n"
+    "<<<END>>>"
 )
+
+
+def _extract_block(text: str, tag: str) -> str:
+    m = re.search(rf"<<<{tag}>>>\s*(.*?)\s*<<<END>>>", text, re.DOTALL)
+    return m.group(1).strip() if m else ""
 
 
 def _weakest(judged: List[JudgedGold], k: int = 3) -> List[JudgedGold]:
@@ -69,24 +81,20 @@ def _weakest(judged: List[JudgedGold], k: int = 3) -> List[JudgedGold]:
 
 
 def _propose(provider, current_prompt: str, weak: List[JudgedGold]) -> tuple:
-    """Ask the model for a revised prompt + optional structural suggestion.
-    Returns (prompt_or_None, structural_str)."""
+    """Ask the model for a revised prompt + optional structural suggestion, using
+    sentinel-delimited PLAIN TEXT (robust to embedded quotes/newlines, which broke a
+    JSON reply). Returns (prompt_or_None, structural_str)."""
     parts = [f"CURRENT REASONER PROMPT:\n{current_prompt}\n", "WEAKEST CONVERSATIONS:"]
     for j in weak:
         parts.append(f"[{j.gold_id}] score={j.score} — {j.rationale}")
         for t in j.transcript:
             parts.append(f"  user: {t.user}")
             parts.append(f"  assistant: {t.assistant[:200]}")
-    reply = _raw_complete(provider, _PROPOSE_SYSTEM, "\n".join(parts))
-    m = re.search(r"\{.*\}", reply, re.DOTALL)
-    if not m:
-        return None, ""
-    try:
-        obj = json.loads(m.group(0))
-    except Exception:
-        return None, ""
-    p = obj.get("prompt")
-    return (p if isinstance(p, str) and len(p) > 100 else None), str(obj.get("structural", ""))
+    # big budget: the revised prompt is long; too small truncates it mid-string.
+    reply = _raw_complete(provider, _PROPOSE_SYSTEM, "\n".join(parts), max_tokens=2000)
+    prompt = _extract_block(reply, "PROMPT")
+    structural = _extract_block(reply, "STRUCTURAL")
+    return (prompt if len(prompt) > 100 else None), structural
 
 
 def run_improve(provider=None, *, rounds: int = 3, margin: float = 0.3) -> ImproveResult:
