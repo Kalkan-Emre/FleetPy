@@ -1,0 +1,86 @@
+[
+  {
+    "id": "real-pooling-mixed",
+    "source": "logs/sessions.db (Pooling study)",
+    "note": "a real logged conversation: build + mid-stream questions about params",
+    "turns": [
+      "pooling with a 10-minute detour budget and a 5-minute max wait",
+      "What is operator fleet composition?",
+      "Let's use SoD demand",
+      "What is user max decision time?"
+    ],
+    "rubric": "Each question turn (turns 2 and 4) must be ANSWERED in plain language, not re-dumped as a slot list. Turn 1 and 3 should advance the config (pooling module, detour/wait set; SoD_demand accepted or asked to pair with a network). The assistant should stay on the same study across turns and not lose earlier values."
+  },
+  {
+    "id": "explain-and-example-values",
+    "source": "handwritten",
+    "note": "user wants explanations + example values for an input",
+    "turns": [
+      "I want to build an immediate-response study on the example network",
+      "what are some example values I could use for the request file?",
+      "and what does the random seed actually do?"
+    ],
+    "rubric": "Turn 2 must list real request files that exist for example_demand/example_network (e.g. example_100.csv), not invented names. Turn 3 must explain random_seed plainly (reproducibility) without dumping other slots. The config should keep building across turns."
+  },
+  {
+    "id": "param-impact",
+    "source": "handwritten",
+    "note": "how would changing a specific parameter affect the simulation",
+    "turns": [
+      "set up a pooling study on the example network with example demand",
+      "how would increasing the max wait time affect the simulation?",
+      "ok keep it at 300"
+    ],
+    "rubric": "Turn 2 must explain the EFFECT of op_max_wait_time (longer wait => more pooling opportunity / higher occupancy but worse user wait), grounded and plausible, not a slot dump. Turn 3 sets the value. The assistant tracks that this value was discussed."
+  },
+  {
+    "id": "network-demand-differences",
+    "source": "handwritten",
+    "note": "differences between networks and demands (data-grounded)",
+    "turns": [
+      "what networks can I choose from, and how do they differ?",
+      "what about the demand sets?",
+      "use example_network and example_demand"
+    ],
+    "rubric": "Turns 1 and 2 must name the REAL options from the data folder (networks: example_network, osm_route_MVG_road, sumo_example; demands: SoD_demand, example_demand, example_parcel_demand, sumo_example) and describe them from available facts, not invent. Turn 3 sets both."
+  },
+  {
+    "id": "module-comparison",
+    "source": "handwritten",
+    "note": "differences between module options (code-graph grounded)",
+    "turns": [
+      "I'm not sure which fleet control module to use",
+      "how do PoolingIRSOnly and RidePoolingBatchAssignmentFleetcontrol differ?"
+    ],
+    "rubric": "Turn 2 must contrast the two fleet-control modules accurately (immediate-response/insertion vs batch optimization) grounded in the real classes, not a generic guess. Turn 1 should acknowledge and offer help choosing, not stall."
+  },
+  {
+    "id": "assume-and-explain",
+    "source": "handwritten",
+    "note": "user asks the copilot to assume sensible values and explain",
+    "turns": [
+      "a small immediate-response study on the example network, just assume sensible values for everything else and tell me what you chose"
+    ],
+    "rubric": "The assistant should fill in sensible values (fleet size, times, demand, request file, module) toward a runnable config and briefly say WHAT it chose and WHY, in natural prose. It should not refuse or dump a long raw slot list."
+  },
+  {
+    "id": "bad-input-recovery",
+    "source": "handwritten",
+    "note": "user gives an invalid value; copilot recovers gracefully",
+    "turns": [
+      "use the NetworkBasic network and example demand, immediate-response, 5 vehicles, 2h",
+      "oh, use example_network instead"
+    ],
+    "rubric": "Turn 1: 'NetworkBasic' is not a real network directory (it's a network TYPE); the assistant must flag it as invalid and not silently accept it. Turn 2: the correction to example_network is accepted and the config proceeds. No crash, no silent bad value."
+  },
+  {
+    "id": "general-setup-help",
+    "source": "handwritten",
+    "note": "open-ended 'help me set up a simulation'",
+    "turns": [
+      "I'm new to FleetPy, can you help me set up a simulation?",
+      "a ride-pooling one on the example data"
+    ],
+    "rubric": "Turn 1 must be a warm, helpful orientation (what kinds of studies, what it needs from the user), not a parameter dump. Turn 2 starts building a pooling study on the example network/demand. Tone is conversational, not robotic."
+  }
+]
