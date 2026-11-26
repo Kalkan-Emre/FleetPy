@@ -76,14 +76,6 @@ def test_unhashable_values_do_not_crash_revert():
 
 # --- gaps: distinct from mandatory slots ---------------------------------------
 
-def test_add_and_resolve_gap():
-    st = SessionState(session_id="s1")
-    gaps_mod.add_gap(st, "demand_scale", "Scale the demand?")
-    assert len(gaps_mod.open_gaps(st)) == 1
-    assert gaps_mod.resolve_gap(st, "demand_scale") is True
-    assert gaps_mod.open_gaps(st) == []
-
-
 def test_add_gap_does_not_duplicate_open_topic():
     st = SessionState(session_id="s1")
     gaps_mod.add_gap(st, "demand_scale", "Scale?")

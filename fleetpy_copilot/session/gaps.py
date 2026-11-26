@@ -37,16 +37,6 @@ def open_gaps(state: SessionState) -> List[KnowledgeGap]:
     return [g for g in state.knowledge_gaps if g.status == GAP_OPEN]
 
 
-def resolve_gap(state: SessionState, topic: str) -> bool:
-    """Mark the open gap for ``topic`` resolved. Returns True if one was resolved."""
-    resolved = False
-    for g in state.knowledge_gaps:
-        if g.topic == topic and g.status == GAP_OPEN:
-            g.status = GAP_RESOLVED
-            resolved = True
-    return resolved
-
-
 def resolve_satisfied_gaps(state: SessionState) -> List[str]:
     """Auto-resolve any open gap whose topic is now present in ``confirmed``
     (the user addressed the design choice). Returns the resolved topics."""
