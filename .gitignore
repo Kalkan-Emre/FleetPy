@@ -230,11 +230,14 @@ fleetpy_copilot/requirements.txt
 fleetpy_copilot/PROMPT_CHANGELOG.md
 fleetpy_copilot/tests/inputs.py
 fleetpy_copilot/WORKFLOW.md
-# graphify knowledge-graph build artefacts (local-only; rebuild with /graphify)
-/graphify-out/
-fleetpy_copilot/graphify-out/
+# graphify knowledge-graph build artefacts (local-only; rebuild with /graphify).
+# matches graphify-out/ at any depth (root, src/, fleetpy_copilot/, nested).
+graphify-out/
 
 
 # copilot service per-request trace files (service.py COPILOT_TRACE_DIR, default ./logs)
 logs/
 fleetpy_copilot/knowledge_graph/
+
+# local-only slide deck (binary artefact, not source)
+fleetpy_copilot/docs/fleetpy-copilot-deck.pptx

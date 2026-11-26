@@ -64,6 +64,21 @@ def test_build_context_summarizes_state():
     assert "param_history" in ctx
 
 
+def test_build_context_injects_data_facts_for_named_entity():
+    st = SessionState(session_id="s1")
+    ctx = build_context(st, "compare example_network and sumo_example")
+    facts = ctx["data_facts"]
+    assert "network:example_network" in facts
+    assert "network:sumo_example" in facts
+    assert facts["network:example_network"]["nodes"] > 0
+
+
+def test_build_context_data_facts_empty_when_none_named():
+    st = SessionState(session_id="s1")
+    ctx = build_context(st, "make the fleet bigger")
+    assert ctx["data_facts"] == {}
+
+
 # --- run_reasoner: fallback when no reason() -----------------------------------
 
 class _NoReasonProvider:
