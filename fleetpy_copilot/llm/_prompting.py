@@ -170,9 +170,25 @@ def build_reasoner_prompt(context: Mapping[str, object]) -> str:
     )
 
 
+#: in-process override for the reasoner system prompt, set only by the auto-improve
+#: loop (eval/improve.py) while trialling a candidate prompt. None = use the baked-in
+#: _REASONER_SYSTEM. Never persisted; a kept candidate is written to the file + version
+#: bumped by a human. Keeps the loop from editing source mid-run.
+_REASONER_SYSTEM_OVERRIDE = None
+
+
+def set_reasoner_system_override(text) -> None:
+    """Set (or clear with None) the in-process reasoner-prompt override. Dev/eval use
+    only — the live server never calls this."""
+    global _REASONER_SYSTEM_OVERRIDE
+    _REASONER_SYSTEM_OVERRIDE = text
+
+
 def build_reasoner_system() -> str:
-    """The reasoner role's system prompt (Agent 1)."""
-    return _REASONER_SYSTEM
+    """The reasoner role's system prompt (Agent 1). Honors an in-process override set
+    by the auto-improve loop; otherwise the baked-in prompt."""
+    return _REASONER_SYSTEM_OVERRIDE if _REASONER_SYSTEM_OVERRIDE else _REASONER_SYSTEM
+
 
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
