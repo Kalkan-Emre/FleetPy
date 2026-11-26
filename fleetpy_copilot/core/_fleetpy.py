@@ -24,7 +24,6 @@ from src.scenario_gui.scenario_creator import (  # noqa: E402
     parameter_defaults,
     parameter_docs,
     MODULE_PARAM_TO_DICT_LOAD,
-    CLASS_NAME_TO_STR_KEY,
     load_module_parameters,
 )
 
@@ -37,7 +36,6 @@ __all__ = [
     "parameter_defaults",
     "parameter_docs",
     "MODULE_PARAM_TO_DICT_LOAD",
-    "CLASS_NAME_TO_STR_KEY",
     "load_module_parameters",
     "INPUT_PARAMETERS_FleetSimulationBase",
 ]

@@ -117,10 +117,6 @@ class Controller:
         # MutationRecords produced by the most recent run_turn (for the ledger)
         self.last_records: list = []
 
-    def set_intent(self, session_id: str, intent: str) -> None:
-        """Restore the running intent (e.g. after reload from the transcript)."""
-        self._intent[session_id] = intent
-
     def run_turn(
         self,
         state: SessionState,
